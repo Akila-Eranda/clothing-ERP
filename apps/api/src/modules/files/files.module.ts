@@ -17,6 +17,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CurrentUser, IAuthUser } from '@/common/decorators/current-user.decorator';
+import { RequireAnyPermissions } from '@/common/decorators/permissions.decorator';
 import * as path from 'path';
 import * as fs from 'fs/promises';
 import { v4 as uuidv4 } from 'uuid';
@@ -151,6 +152,7 @@ export class FilesController {
     limits: { fileSize: DEFAULT_MAX_UPLOAD_BYTES },
   }))
   @ApiConsumes('multipart/form-data')
+  @RequireAnyPermissions('products:create', 'products:update', 'sales:create', 'purchases:create')
   @ApiOperation({ summary: 'Upload a file' })
   upload(
     @CurrentUser() user: IAuthUser,
@@ -161,12 +163,14 @@ export class FilesController {
   }
 
   @Get()
+  @RequireAnyPermissions('products:read', 'sales:read', 'purchases:read', 'settings:read')
   @ApiOperation({ summary: 'List uploaded files' })
   findAll(@CurrentUser() user: IAuthUser, @Param('folder') folder?: string) {
     return this.filesService.findAll(user.tenantId, folder);
   }
 
   @Get(':id')
+  @RequireAnyPermissions('products:read', 'sales:read', 'purchases:read', 'settings:read')
   @ApiOperation({ summary: 'Get file info' })
   findOne(@CurrentUser() user: IAuthUser, @Param('id') id: string) {
     return this.filesService.findOne(id, user.tenantId);
@@ -174,6 +178,7 @@ export class FilesController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @RequireAnyPermissions('products:update', 'products:delete')
   @ApiOperation({ summary: 'Delete file' })
   remove(@CurrentUser() user: IAuthUser, @Param('id') id: string) {
     return this.filesService.remove(id, user.tenantId);

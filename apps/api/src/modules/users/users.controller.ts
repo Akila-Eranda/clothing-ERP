@@ -1,3 +1,4 @@
+import { Authenticated } from '@/common/decorators/authenticated.decorator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
 import {
@@ -60,6 +61,7 @@ export class UsersController {
   @Put(':id')
   @Patch(':id')
   @ApiOperation({ summary: 'Update user' })
+  @Authenticated()
   update(@CurrentUser() user: IAuthUser, @Param('id') id: string, @Body() dto: UpdateUserDto) {
     const isSelf = user.id === id;
     const canUpdateOthers =
@@ -69,7 +71,10 @@ export class UsersController {
     if (!isSelf && !canUpdateOthers) {
       throw new ForbiddenException('Insufficient permissions. Required: [users:update]');
     }
-    return this.usersService.update(id, user.tenantId, dto);
+    // Self-service edit: a user may change their own profile but never their own branch (that is an admin decision
+    // and would let a cashier move themselves to another branch's data).
+    const safeDto = isSelf && !canUpdateOthers ? { ...dto, branchId: undefined } : dto;
+    return this.usersService.update(id, user.tenantId, safeDto);
   }
 
   @Patch(':id/status')

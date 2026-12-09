@@ -1,3 +1,4 @@
+import { Authenticated } from '@/common/decorators/authenticated.decorator';
 import { Controller, Get, Post, Body, Query, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
@@ -70,6 +71,7 @@ export class AuditLogController {
 
   @Post('client-event')
   @ApiOperation({ summary: 'Record client-side PRINT / EXPORT audit events' })
+  @Authenticated()
   clientEvent(
     @CurrentUser() user: IAuthUser,
     @Body() dto: ClientAuditEventDto,
@@ -99,6 +101,7 @@ export class AuditLogController {
 
   @Get('my-activity')
   @ApiOperation({ summary: 'Get current user activity log' })
+  @Authenticated()
   myActivity(
     @CurrentUser() user: IAuthUser,
     @Query('page') page?: string,

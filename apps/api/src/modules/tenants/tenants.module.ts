@@ -1,3 +1,5 @@
+import { Authenticated } from '@/common/decorators/authenticated.decorator';
+import { RequireAnyPermissions } from '@/common/decorators/permissions.decorator';
 import { Module } from '@nestjs/common';
 import { Controller, Get, Post, Put, Body, Param, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
@@ -1502,6 +1504,7 @@ export class TenantsController {
   @Get('me')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Get current tenant details' })
+  @Authenticated()
   getMyTenant(@CurrentUser() user: IAuthUser) {
     return this.tenantsService.getMyTenant(user.tenantId);
   }
@@ -1517,6 +1520,7 @@ export class TenantsController {
   @Get('receipt-settings')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Get receipt/thermal print settings' })
+  @Authenticated()
   getReceiptSettings(@CurrentUser() user: IAuthUser) {
     return this.tenantsService.getReceiptSettings(user.tenantId);
   }
@@ -1532,6 +1536,7 @@ export class TenantsController {
   @Get('pos-settings')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Get POS configuration (negative stock, print, etc.)' })
+  @Authenticated()
   getPosSettings(@CurrentUser() user: IAuthUser) {
     return this.tenantsService.getPosSettings(user.tenantId);
   }
@@ -1547,6 +1552,7 @@ export class TenantsController {
   @Get('bill-message-template')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Customer bill message template (shop edit or default)' })
+  @Authenticated()
   getBillMessageTemplate(@CurrentUser() user: IAuthUser) {
     return this.tenantsService.getBillMessageTemplate(user.tenantId);
   }
@@ -1578,6 +1584,7 @@ export class TenantsController {
   @Get('payslip-settings')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Get payslip print template settings' })
+  @RequireAnyPermissions('hr:read', 'settings:read')
   getPayslipSettings(@CurrentUser() user: IAuthUser) {
     return this.tenantsService.getPayslipSettings(user.tenantId);
   }
@@ -1593,6 +1600,7 @@ export class TenantsController {
   @Get('receipt-print/logs')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'List receipt print logs for current tenant' })
+  @RequireAnyPermissions('sales:read', 'sales:create', 'settings:read')
   listReceiptPrintLogs(
     @CurrentUser() user: IAuthUser,
     @Query('limit') limit?: string,
@@ -1608,6 +1616,7 @@ export class TenantsController {
   @Post('receipt-print/dispatch')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Dispatch receipt to store print server and log' })
+  @RequireAnyPermissions('sales:create', 'settings:read')
   dispatchReceiptPrint(@CurrentUser() user: IAuthUser, @Body() dto: ReceiptPrintDispatchDto) {
     return this.tenantsService.dispatchReceiptPrint(user.tenantId, user.id, user.branchId, dto);
   }
@@ -1623,6 +1632,7 @@ export class TenantsController {
   @Get('receipt-print/status')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Printer / print-server connectivity status for POS' })
+  @RequireAnyPermissions('sales:read', 'sales:create', 'settings:read')
   getReceiptPrintStatus(@CurrentUser() user: IAuthUser) {
     return this.tenantsService.getReceiptPrintStatus(user.tenantId);
   }

@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Body,
   Controller,
@@ -169,6 +170,7 @@ export class PlatformOpsController {
 
   // ── Support ────────────────────────────────────────────────
   @Post('support/impersonate/:tenantId')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Impersonate tenant admin (one-time login URL)' })
   impersonate(@Param('tenantId') tenantId: string) {
     return this.ops.impersonate(tenantId)
@@ -254,6 +256,7 @@ export class PlatformOpsController {
   }
 
   @Post('users/:id/reset-password')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Trigger password reset for any user' })
   resetPassword(@Param('id') id: string) {
     return this.w3.forceResetPassword(id)

@@ -7,7 +7,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { DiscountType } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CurrentUser, IAuthUser } from '@/common/decorators/current-user.decorator';
-import { RequirePermissions } from '@/common/decorators/permissions.decorator';
+import { RequirePermissions, RequireAnyPermissions } from '@/common/decorators/permissions.decorator';
 import { Roles } from '@/common/decorators/roles.decorator';
 import { RoleType } from '@prisma/client';
 import { assertShopModule } from '@/shared/shop-module.helper';
@@ -193,6 +193,7 @@ export class PromotionsController {
 
   @Get('validate/:code')
   @ApiOperation({ summary: 'Validate a coupon code' })
+  @RequireAnyPermissions('sales:create', 'sales:read')
   validate(
     @CurrentUser() user: IAuthUser,
     @Param('code') code: string,

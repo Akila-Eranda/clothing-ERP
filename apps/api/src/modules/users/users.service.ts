@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ConflictException,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { textSearch } from '@/shared/search.helper';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -43,6 +44,10 @@ export class UsersService {
       }
     }
 
+    if (dto.branchId) {
+      const branch = await this.prisma.branch.findFirst({ where: { id: dto.branchId, tenantId }, select: { id: true } });
+      if (!branch) throw new BadRequestException('Branch not found for this shop');
+    }
     const user = await this.prisma.user.create({
       data: {
         tenantId,
@@ -162,6 +167,10 @@ export class UsersService {
 
   async update(id: string, tenantId: string, dto: UpdateUserDto) {
     await this.findOne(id, tenantId);
+    if (dto.branchId) {
+      const branch = await this.prisma.branch.findFirst({ where: { id: dto.branchId, tenantId }, select: { id: true } });
+      if (!branch) throw new BadRequestException('Branch not found for this shop');
+    }
     const user = await this.prisma.user.update({
       where: { id },
       data: {

@@ -23,12 +23,14 @@ export class RolesController {
 
   @Get()
   @ApiOperation({ summary: 'List all roles' })
+  @RequireAnyPermissions('roles:read', 'users:read')
   findAll(@CurrentUser() user: IAuthUser) {
     return this.rolesService.findAll(user.tenantId);
   }
 
   @Get('permissions')
   @ApiOperation({ summary: 'Get all available permissions' })
+  @RequireAnyPermissions('roles:read', 'users:read')
   getPermissions() {
     return this.rolesService.getAllPermissions();
   }

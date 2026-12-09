@@ -1,3 +1,4 @@
+import { Authenticated } from '@/common/decorators/authenticated.decorator';
 import { textSearch } from '@/shared/search.helper';
 import { Module } from '@nestjs/common';
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode, HttpStatus } from '@nestjs/common';
@@ -102,11 +103,13 @@ export class BranchesController {
   }
 
   @Get()
+  @Authenticated()
   findAll(@CurrentUser() user: IAuthUser, @Query() query: PaginationDto) {
     return this.branchesService.findAll(user.tenantId, query, resolveBranchScope(user));
   }
 
   @Get(':id')
+  @Authenticated()
   findOne(@CurrentUser() user: IAuthUser, @Param('id') id: string) {
     return this.branchesService.findOne(id, user.tenantId, resolveBranchScope(user, id));
   }

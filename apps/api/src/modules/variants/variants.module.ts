@@ -11,7 +11,7 @@ import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CurrentUser, IAuthUser } from '@/common/decorators/current-user.decorator';
-import { RequirePermissions } from '@/common/decorators/permissions.decorator';
+import { RequirePermissions, RequireAnyPermissions } from '@/common/decorators/permissions.decorator';
 import { nanoid } from 'nanoid';
 
 export class CreateVariantDto {
@@ -210,6 +210,7 @@ export class VariantSearchController {
 
   @Get('barcode/:barcode')
   @ApiOperation({ summary: 'Find variant by barcode (POS scan)' })
+  @RequireAnyPermissions('products:read', 'sales:create')
   findByBarcode(@CurrentUser() user: IAuthUser, @Param('barcode') barcode: string) {
     return this.variantsService.findByBarcode(barcode, user.tenantId);
   }

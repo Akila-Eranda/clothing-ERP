@@ -4,7 +4,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CurrentUser, IAuthUser } from '@/common/decorators/current-user.decorator';
-import { RequirePermissions } from '@/common/decorators/permissions.decorator';
+import { RequireAnyPermissions, RequirePermissions } from '@/common/decorators/permissions.decorator';
 import { computeSupplierOutstanding } from '@/modules/suppliers/supplier-ap.helper';
 import * as dayjs from 'dayjs';
 
@@ -100,9 +100,10 @@ export class DashboardService {
     });
   }
 
-  async getTopCustomers(tenantId: string) {
+  async getTopCustomers(tenantId: string, branchId?: string) {
+    // Branch-scoped users only see customers who bought at their branch.
     return this.prisma.customer.findMany({
-      where: { tenantId },
+      where: { tenantId, ...(branchId && { sales: { some: { branchId } } }) },
       orderBy: { totalSpent: 'desc' },
       take: 10,
       select: { id: true, firstName: true, lastName: true, phone: true, totalSpent: true, totalOrders: true, tier: true },
@@ -191,30 +192,35 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get('overview')
+  @RequireAnyPermissions('reports:read', 'sales:read')
   @ApiOperation({ summary: 'Get dashboard overview KPIs' })
   getOverview(@CurrentUser() user: IAuthUser) {
     return this.dashboardService.getOverview(user.tenantId, user.branchId);
   }
 
   @Get('revenue-chart')
+  @RequireAnyPermissions('reports:read', 'sales:read')
   @ApiOperation({ summary: 'Get revenue chart data' })
   getRevenueChart(@CurrentUser() user: IAuthUser, @Query('days') days?: number) {
     return this.dashboardService.getRevenueChart(user.tenantId, user.branchId, days);
   }
 
   @Get('top-products')
+  @RequireAnyPermissions('reports:read', 'sales:read')
   @ApiOperation({ summary: 'Get top selling products' })
   getTopProducts(@CurrentUser() user: IAuthUser) {
     return this.dashboardService.getTopProducts(user.tenantId, user.branchId);
   }
 
   @Get('top-customers')
+  @RequireAnyPermissions('reports:read', 'sales:read')
   @ApiOperation({ summary: 'Get top customers by spend' })
   getTopCustomers(@CurrentUser() user: IAuthUser) {
-    return this.dashboardService.getTopCustomers(user.tenantId);
+    return this.dashboardService.getTopCustomers(user.tenantId, user.branchId);
   }
 
   @Get('sales-by-category')
+  @RequireAnyPermissions('reports:read', 'sales:read')
   @ApiOperation({ summary: 'Get sales breakdown by category' })
   getSalesByCategory(@CurrentUser() user: IAuthUser) {
     return this.dashboardService.getSalesByCategory(user.tenantId, user.branchId);

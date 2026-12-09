@@ -24,7 +24,7 @@ import { PaginationDto } from '@/common/dto/pagination.dto';
 import { paginate, getPaginationArgs } from '@/shared/pagination.helper';
 import * as dayjs from 'dayjs';
 import { CurrentUser, IAuthUser } from '@/common/decorators/current-user.decorator';
-import { RequirePermissions } from '@/common/decorators/permissions.decorator';
+import { RequirePermissions, RequireAnyPermissions } from '@/common/decorators/permissions.decorator';
 import { assertShopModule } from '@/shared/shop-module.helper';
 import { CustomerCreditService } from './customer-credit.service';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
@@ -678,6 +678,7 @@ export class CustomersController {
 
   @Get('phone/:phone')
   @ApiOperation({ summary: 'Find customer by phone (POS lookup)' })
+  @RequireAnyPermissions('customers:read', 'sales:create')
   findByPhone(@CurrentUser() user: IAuthUser, @Param('phone') phone: string) {
     return this.customersService.findByPhone(phone, user.tenantId);
   }

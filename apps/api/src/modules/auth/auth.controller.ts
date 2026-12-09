@@ -1,3 +1,4 @@
+import { Authenticated } from '@/common/decorators/authenticated.decorator';
 import {
   Controller,
   Post,
@@ -128,6 +129,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Logout user and revoke tokens' })
+  @Authenticated()
   logout(
     @CurrentUser() user: IAuthUser,
     @Headers('authorization') authHeader: string,
@@ -150,6 +152,7 @@ export class AuthController {
   @Public()
   @Post('reset-password')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Reset password with token' })
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.authService.resetPassword(dto);
@@ -160,6 +163,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Change password when authenticated' })
+  @Authenticated()
   changePassword(@CurrentUser() user: IAuthUser, @Body() dto: ChangePasswordDto) {
     return this.authService.changePassword(user.id, dto);
   }
@@ -168,6 +172,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Get current authenticated user' })
+  @Authenticated()
   getMe(@CurrentUser() user: IAuthUser) {
     return user;
   }
@@ -176,6 +181,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Generate 2FA secret and QR code' })
+  @Authenticated()
   setup2FA(@CurrentUser() user: IAuthUser) {
     return this.authService.setup2FA(user.id);
   }
@@ -185,6 +191,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Enable 2FA by verifying code' })
+  @Authenticated()
   enable2FA(@CurrentUser() user: IAuthUser, @Body() dto: Verify2FADto) {
     return this.authService.enable2FA(user.id, dto.code);
   }
@@ -194,6 +201,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Disable 2FA' })
+  @Authenticated()
   disable2FA(@CurrentUser() user: IAuthUser, @Body() dto: Verify2FADto) {
     return this.authService.disable2FA(user.id, dto.code);
   }

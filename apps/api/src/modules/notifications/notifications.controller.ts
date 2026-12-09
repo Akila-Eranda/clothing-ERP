@@ -1,3 +1,4 @@
+import { Authenticated } from '@/common/decorators/authenticated.decorator';
 import { Controller, Get, Post, Patch, Body, Param, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { CurrentUser, IAuthUser } from '@/common/decorators/current-user.decorator';
@@ -14,12 +15,14 @@ export class NotificationsController {
 
   @Get()
   @ApiOperation({ summary: 'Get my notifications' })
+  @Authenticated()
   getNotifications(@CurrentUser() user: IAuthUser, @Query() query: PaginationDto) {
     return this.notificationsService.getForUser(user.id, user.tenantId, query);
   }
 
   @Get('unread-count')
   @ApiOperation({ summary: 'Get unread notification count' })
+  @Authenticated()
   getUnreadCount(@CurrentUser() user: IAuthUser) {
     return this.notificationsService.getUnreadCount(user.id, user.tenantId);
   }
@@ -33,12 +36,14 @@ export class NotificationsController {
 
   @Patch('read-all')
   @ApiOperation({ summary: 'Mark all notifications as read' })
+  @Authenticated()
   markAllAsRead(@CurrentUser() user: IAuthUser) {
     return this.notificationsService.markAllAsRead(user.id, user.tenantId);
   }
 
   @Patch(':id/read')
   @ApiOperation({ summary: 'Mark notification as read' })
+  @Authenticated()
   markAsRead(@CurrentUser() user: IAuthUser, @Param('id') id: string) {
     return this.notificationsService.markAsRead(id, user.id);
   }

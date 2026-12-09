@@ -1,6 +1,9 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ANY_PERMISSIONS_KEY, PERMISSIONS_KEY } from '@/common/decorators/permissions.decorator';
+import { AUTHENTICATED_KEY } from '@/common/decorators/authenticated.decorator';
+import { IS_PUBLIC_KEY } from '@/common/decorators/public.decorator';
+import { ROLES_KEY } from '@/common/decorators/roles.decorator';
 import { IAuthUser } from '@/common/decorators/current-user.decorator';
 import { Request } from 'express';
 
@@ -20,7 +23,18 @@ export class PermissionsGuard implements CanActivate {
 
     if ((!requiredPermissions || requiredPermissions.length === 0) &&
         (!anyPermissions || anyPermissions.length === 0)) {
-      return true;
+      // Deny by default. A route with no permission metadata used to be open to every logged-in user, so a forgotten
+      // decorator silently exposed it. It must now say how it is protected: @Public(), @Authenticated(), @Roles(...)
+      // (enforced by RolesGuard) or a permission. route-authorization-coverage.spec.ts lists any route that does not.
+      const declared = (key: string) => this.reflector.getAllAndOverride<unknown>(key, [context.getHandler(), context.getClass()]);
+      const roles = declared(ROLES_KEY);
+      if (declared(IS_PUBLIC_KEY) || (Array.isArray(roles) && roles.length > 0)) return true;
+      if (declared(AUTHENTICATED_KEY)) {
+        const { user } = context.switchToHttp().getRequest<Request & { user?: IAuthUser }>();
+        if (!user) throw new ForbiddenException('Authentication required');
+        return true;
+      }
+      throw new ForbiddenException('This endpoint has no authorization policy configured');
     }
 
     const { user } = context.switchToHttp().getRequest<Request & { user: IAuthUser }>();

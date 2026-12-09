@@ -1,3 +1,4 @@
+import { RequireAnyPermissions } from '@/common/decorators/permissions.decorator';
 import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
@@ -128,6 +129,7 @@ export class SearchController {
 
   @Get()
   @ApiOperation({ summary: 'Global search across products, customers, suppliers and sales (per permission)' })
+  @RequireAnyPermissions('products:read', 'customers:read', 'sales:read')
   search(@CurrentUser() user: IAuthUser, @Query() query: GlobalSearchQueryDto) {
     return this.service.search(user, query.q);
   }

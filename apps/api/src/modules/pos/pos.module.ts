@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import { escapeLike, normalizeSearch, textSearch } from '@/shared/search.helper';
 import { Module } from '@nestjs/common';
 import {
@@ -14,7 +15,7 @@ import { PaymentMethod, SaleStatus, StockMovementType, PaymentStatus, CashRegist
 import { PrismaService } from '@/prisma/prisma.service';
 import { NoCardNumber } from '@/shared/security/card-number.validator';
 import { CurrentUser, IAuthUser } from '@/common/decorators/current-user.decorator';
-import { RequirePermissions } from '@/common/decorators/permissions.decorator';
+import { RequirePermissions, RequireAnyPermissions } from '@/common/decorators/permissions.decorator';
 import { OptionalNotesDto } from '@/common/dto/notes.dto';
 import { InventoryService } from '@/modules/inventory/inventory.module';
 import { InventoryModule } from '@/modules/inventory/inventory.module';
@@ -3546,6 +3547,7 @@ export class PosController {
 
   @Post('pin/unlock')
   @RequirePermissions('sales:create')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Unlock POS / switch cashier with 4-digit PIN (no re-login)' })
   unlockPosPin(
     @CurrentUser() user: IAuthUser,
@@ -3580,6 +3582,7 @@ export class PosController {
 
   @Get('gift-vouchers/validate/:code')
   @ApiOperation({ summary: 'Validate gift voucher balance for redeem' })
+  @RequireAnyPermissions('sales:create', 'sales:read')
   validateGiftVoucher(
     @CurrentUser() user: IAuthUser,
     @Param('code') code: string,

@@ -88,6 +88,7 @@ export class ProductsController {
   }
 
   @Post('seed-variants')
+  @RequirePermissions('products:update')
   @ApiOperation({ summary: 'Seed default variant+inventory for products that have none' })
   seedVariants(@CurrentUser() user: IAuthUser) {
     return this.productsService.seedVariants(user.tenantId);
@@ -144,12 +145,14 @@ export class CategoriesController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Post()
+  @RequirePermissions('products:create')
   @ApiOperation({ summary: 'Create category' })
   create(@CurrentUser() user: IAuthUser, @Body() dto: CreateCategoryDto) {
     return this.productsService.createCategory(user.tenantId, dto);
   }
 
   @Get()
+  @RequirePermissions('products:read')
   @ApiOperation({ summary: 'Get category tree' })
   findAll(@CurrentUser() user: IAuthUser) {
     return this.productsService.findAllCategories(user.tenantId);
@@ -157,6 +160,7 @@ export class CategoriesController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions('products:delete')
   @ApiOperation({ summary: 'Delete category' })
   remove(@CurrentUser() user: IAuthUser, @Param('id') id: string) {
     return this.productsService.removeCategory(id, user.tenantId);
@@ -170,18 +174,21 @@ export class BrandsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Post()
+  @RequirePermissions('products:create')
   @ApiOperation({ summary: 'Create brand' })
   create(@CurrentUser() user: IAuthUser, @Body() dto: CreateBrandDto) {
     return this.productsService.createBrand(user.tenantId, dto);
   }
 
   @Get()
+  @RequirePermissions('products:read')
   @ApiOperation({ summary: 'List brands' })
   findAll(@CurrentUser() user: IAuthUser) {
     return this.productsService.findAllBrands(user.tenantId);
   }
 
   @Put(':id')
+  @RequirePermissions('products:update')
   @ApiOperation({ summary: 'Update brand' })
   update(@CurrentUser() user: IAuthUser, @Param('id') id: string, @Body() dto: CreateBrandDto) {
     return this.productsService.updateBrand(id, user.tenantId, dto);
@@ -189,6 +196,7 @@ export class BrandsController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions('products:delete')
   @ApiOperation({ summary: 'Delete brand' })
   remove(@CurrentUser() user: IAuthUser, @Param('id') id: string) {
     return this.productsService.removeBrand(id, user.tenantId);
