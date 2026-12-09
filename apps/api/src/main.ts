@@ -19,6 +19,12 @@ async function bootstrap(): Promise<void> {
   validateSecurityConfig();
   const logger = new Logger('Bootstrap');
 
+  // A stray rejected promise (e.g. WhatsApp/Baileys retry-request "bad-request") must never take the whole API down
+  // for every tenant: Node 20 would otherwise exit the process. Log it and keep serving.
+  process.on('unhandledRejection', (reason) => {
+    logger.error(`Unhandled promise rejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
+  });
+
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['log', 'error', 'warn', 'debug'],
     bufferLogs: false,
