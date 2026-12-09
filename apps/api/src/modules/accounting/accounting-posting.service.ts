@@ -228,7 +228,9 @@ export class AccountingPostingService {
 
     let debit = round2(cleaned.filter((l) => l.side === 'DEBIT').reduce((s, l) => s + l.amount, 0));
     let credit = round2(cleaned.filter((l) => l.side === 'CREDIT').reduce((s, l) => s + l.amount, 0));
-    if (Math.abs(debit - credit) > 0.05) {
+    // Same tolerance the journal validator enforces (journal-entries.helper: 0.009). A tolerance wider than that left
+    // 1-5 cent differences un-adjusted, so journals.create rejected them and the sale stayed FAILED forever.
+    if (Math.abs(debit - credit) > 0.009) {
       const diff = round2(debit - credit);
       if (Math.abs(diff) <= 1) {
         if (diff > 0) {
@@ -239,10 +241,12 @@ export class AccountingPostingService {
           if (firstDebit) firstDebit.amount = round2(firstDebit.amount - diff);
         }
       } else {
+        // A genuinely unbalanced document is an error, not a "skip": throwing marks the outbox event FAILED so it is
+        // retried and surfaces in monitoring instead of hiding as SKIPPED.
         this.logger.error(
           `Unbalanced ${opts.referenceType}/${opts.referenceId}: Dr ${debit} Cr ${credit}`,
         );
-        return { skipped: true as const, journalId: null, entryNumber: null };
+        throw new Error(`Unbalanced ${opts.referenceType}/${opts.referenceId}: Dr ${debit} Cr ${credit}`);
       }
     }
 

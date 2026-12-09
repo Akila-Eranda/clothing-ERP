@@ -149,7 +149,28 @@ export class AccountingOutboxService {
       else if (r.status === AccountingOutboxStatus.FAILED) failed++;
       else skipped++;
     }
-    return { recovered: recovered.count, picked: due.length, posted, failed, skipped };
+    const exhausted = await this.countExhausted(maxAttempts);
+    return { recovered: recovered.count, picked: due.length, posted, failed, skipped, exhausted };
+  }
+
+  /**
+   * Events that failed `maxAttempts` times are no longer retried by the sweep, so they would sit unnoticed and the
+   * ledger would silently miss those documents. Report them (count + oldest) on every sweep so log alerting can fire.
+   */
+  async countExhausted(maxAttempts = 10) {
+    const rows = await this.prisma.accountingOutboxEvent.groupBy({
+      by: ['tenantId'],
+      where: { status: AccountingOutboxStatus.FAILED, attempts: { gte: maxAttempts } },
+      _count: { _all: true },
+      _min: { createdAt: true },
+    });
+    for (const r of rows) {
+      this.logger.error(
+        `ACCOUNTING ALERT: ${r._count._all} outbox event(s) exhausted retries for tenant ${r.tenantId} ` +
+          `(oldest ${r._min.createdAt?.toISOString().slice(0, 10)}). Manual review required.`,
+      );
+    }
+    return rows.reduce((n, r) => n + r._count._all, 0);
   }
 
   @Cron('*/2 * * * *')
