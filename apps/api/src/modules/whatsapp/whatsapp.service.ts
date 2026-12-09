@@ -427,6 +427,9 @@ export class WhatsappService implements OnModuleDestroy, OnApplicationBootstrap 
       session.status = 'disconnected';
       session.lastError = 'This WhatsApp session is active on another server instance.';
       this.logger.warn(`WhatsApp session for ${tenantId} is owned by another instance; not connecting here`);
+      // After a restart/deploy the previous process's lock lingers until its TTL expires. Keep retrying so we take
+      // over once it lapses instead of staying disconnected forever.
+      this.scheduleReconnect(tenantId, {});
       return;
     }
     session.lockHeld = true;
