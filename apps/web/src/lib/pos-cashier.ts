@@ -10,6 +10,8 @@ export type PosActiveCashier = {
   lastName?: string;
   email?: string | null;
   role?: string | null;
+  /** Role types from the PIN unlock (CASHIER, BRANCH_MANAGER…); `role` is only a display name. */
+  roleTypes?: string[] | null;
 };
 
 export const posCashierStorage = {

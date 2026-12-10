@@ -42,3 +42,16 @@ test("cartHasBillOnlyItems: demo/custom lines count, catalog and reload lines do
   assert.equal(cartHasBillOnlyItems([{ isCustom: true }]), true);
   assert.equal(cartHasBillOnlyItems([{ variantId: "custom-reload-1", isCustom: true, reloadType: "DIGITAL" }]), false);
 });
+
+test("PIN unlock: role display names with spaces match their role type (Branch Manager, Tenant Admin)", () => {
+  // The unlock API returns the role's display name; "Branch Manager" used to normalise to "BRANCH MANAGER" and was refused.
+  assert.equal(canSellBillOnlyItems({ pinCashierRole: "Branch Manager", tokenRoles: ["CASHIER"] }), true);
+  assert.equal(canSellBillOnlyItems({ pinCashierRole: "Tenant Admin" }), true);
+  assert.equal(canSellBillOnlyItems({ pinCashierRole: "Cashier" }), true);
+});
+
+test("PIN unlock: role types win over a custom display name", () => {
+  assert.equal(canSellBillOnlyItems({ pinCashierRole: "Senior Sales Lead", pinCashierRoleTypes: ["CASHIER"] }), true);
+  assert.equal(canSellBillOnlyItems({ pinCashierRole: "Cashier", pinCashierRoleTypes: ["VIEWER"] }), false);
+  assert.equal(canSellBillOnlyItems({ pinCashierRole: "Senior Sales Lead" }), false);
+});

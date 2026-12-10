@@ -2066,6 +2066,7 @@ ${receiptSoftwareCreditHtml()}
   /** Can the acting operator (PIN-unlocked cashier, else the signed-in user) sell bill-only / Demo items? Mirrors the API rule. */
   const operatorCanSellBillOnly = React.useCallback(() => canSellBillOnlyItems({
     pinCashierRole: posCashierStorage.getToken() ? posCashierStorage.getCashier()?.role ?? null : null,
+    pinCashierRoleTypes: posCashierStorage.getToken() ? posCashierStorage.getCashier()?.roleTypes ?? null : null,
     tokenRoles: rolesFromToken(tokenStorage.getAccess()),
     userRole: user?.role ?? null,
   }), [user?.role]);

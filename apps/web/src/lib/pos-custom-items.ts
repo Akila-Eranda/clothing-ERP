@@ -15,7 +15,7 @@ export const BILL_ONLY_MANAGER_MESSAGE =
   "Bill-only / Demo items need a cashier or manager. Unlock the POS with a cashier / manager PIN (or sign in) and try again.";
 
 function normalizeRoleKey(role: unknown): string {
-  return String(role ?? "").trim().toUpperCase().replace(/-/g, "_");
+  return String(role ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
 }
 
 /** Roles carried in the access token (used only for early feedback; the API enforces). */
@@ -36,10 +36,14 @@ export function rolesFromToken(token: string | null | undefined): string[] {
  */
 export function canSellBillOnlyItems(opts: {
   pinCashierRole?: string | null;
+  /** Role types of the PIN-unlocked cashier (preferred over the display name). */
+  pinCashierRoleTypes?: readonly string[] | null;
   tokenRoles?: readonly string[] | null;
   userRole?: string | null;
 }): boolean {
   const allowed = new Set<string>(BILL_ONLY_ROLES);
+  if (opts.pinCashierRoleTypes?.length) return opts.pinCashierRoleTypes.some((r) => allowed.has(normalizeRoleKey(r)));
+  // Older unlock sessions carry only the role's display name ("Branch Manager" → BRANCH_MANAGER).
   if (opts.pinCashierRole) return allowed.has(normalizeRoleKey(opts.pinCashierRole));
   const roles = [...(opts.tokenRoles ?? []), opts.userRole ?? ""].map(normalizeRoleKey).filter(Boolean);
   return roles.some((r) => allowed.has(r));

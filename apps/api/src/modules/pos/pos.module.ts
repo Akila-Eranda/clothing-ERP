@@ -3271,6 +3271,8 @@ export class PosService {
         lastName: matched.lastName,
         email: matched.email,
         role: matched.roles[0]?.role?.name ?? matched.roles[0]?.role?.type ?? null,
+        // Role types (CASHIER, BRANCH_MANAGER…) for permission checks in the POS; `role` is a display name.
+        roleTypes: matched.roles.map((r) => r.role?.type).filter(Boolean),
       },
       shift: sharedRegister
         ? {
