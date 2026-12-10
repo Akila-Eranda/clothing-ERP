@@ -31,7 +31,7 @@ export function PosRetailFeatureBar({
   heldCount,
   onNavigate,
 }: Props) {
-  if (posLayout === "classic") return null;
+  if (posLayout === "classic" || posLayout === "express") return null;
 
   const uiMode = lightUi ? "light" : "dark";
 

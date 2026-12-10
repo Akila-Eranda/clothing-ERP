@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
+import { PosUnlockRevocationGuard } from './common/guards/pos-unlock-revocation.guard';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 
 import appConfig from './config/app.config';
@@ -141,6 +142,7 @@ import { PlatformOpsModule } from './modules/platform-ops/platform-ops.module';
     { provide: APP_GUARD, useClass: TenantGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
+    { provide: APP_GUARD, useClass: PosUnlockRevocationGuard },
     { provide: APP_INTERCEPTOR, useClass: BranchContextInterceptor },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
   ],

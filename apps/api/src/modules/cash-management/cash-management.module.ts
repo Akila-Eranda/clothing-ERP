@@ -1,3 +1,5 @@
+import { UseInterceptors } from '@nestjs/common';
+import { BlindCashCountInterceptor } from '@/common/interceptors/blind-cash-count.interceptor';
 import { Module } from '@nestjs/common';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query, Headers, StreamableFile, Header,
@@ -2280,6 +2282,8 @@ export class CashManagementService {
 @ApiTags('Cash Management')
 @ApiBearerAuth('access-token')
 @Controller({ path: 'cash', version: '1' })
+// Blind cash count: cashiers do not see expected cash / variances (shop setting pos.blindCashCount).
+@UseInterceptors(BlindCashCountInterceptor)
 export class CashManagementController {
   constructor(private readonly cashService: CashManagementService) {}
 

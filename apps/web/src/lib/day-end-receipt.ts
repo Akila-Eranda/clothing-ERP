@@ -24,8 +24,9 @@ export type DayEndReport = {
     transactionCount: number;
     openingCash: number;
     openingCashierFloat?: number;
-    cashSales: number;
-    cashRefunds: number;
+    /** Drawer figures are null when a blind cash count hides them from a cashier. */
+    cashSales: number | null;
+    cashRefunds: number | null;
     handoverIn: number;
     deposits: number;
     withdrawals: number;
@@ -36,7 +37,7 @@ export type DayEndReport = {
     /** QR fees the bank deducts from the QR collections (the QR line is gross); absent in reports from older servers. */
     qrFees?: number;
     totalCollections: number;
-    expectedClosingCash: number;
+    expectedClosingCash: number | null;
     actualClosingCash: number | null;
     difference: number | null;
     grossRevenue?: number;
@@ -62,7 +63,7 @@ export type DayEndReport = {
     openingTime: string;
     closingTime: string | null;
     openingCash: number;
-    expectedClosingCash: number;
+    expectedClosingCash: number | null;
     actualClosingCash: number | null;
     difference: number | null;
   }[];
@@ -114,7 +115,8 @@ const METHOD_LABEL: Record<string, string> = {
 
 const row = (label: string, value: string, bold = false) =>
   `<div class="row"><span>${esc(label)}</span><span>${bold ? `<b>${value}</b>` : value}</span></div>`;
-const money = (n: number) => esc(receiptMoney(n));
+// null = hidden by a blind cash count (the API withholds drawer figures from cashiers).
+const money = (n: number | null | undefined) => (n === null || n === undefined ? "—" : esc(receiptMoney(n)));
 const signed = (n: number) => (n > 0.004 ? "+" : "") + money(n);
 
 export function buildDayEndReceiptHtml(r: DayEndReport, s: DayEndPrintSettings): string {
@@ -127,8 +129,8 @@ export function buildDayEndReceiptHtml(r: DayEndReport, s: DayEndPrintSettings):
   const phone = r.branch?.phone || s.phone || r.business.phone;
   const title = r.scope === "SHIFT" ? "Shift / Day-End Report" : "Day-End Report";
 
-  const optional = (label: string, n: number, sign: "-" | "+" | "" = "") =>
-    Math.abs(n) > 0.004 ? row(label, `${sign}${money(n)}`) : "";
+  const optional = (label: string, n: number | null, sign: "-" | "+" | "" = "") =>
+    n !== null && Math.abs(n) > 0.004 ? row(label, `${sign}${money(n)}`) : "";
 
   const others = t.collections.others.map((o) => row(METHOD_LABEL[o.method] ?? o.method, money(o.amount))).join("");
 
@@ -167,7 +169,7 @@ ${row("Opening cash", money(t.openingCash))}
 ${t.openingCashierFloat !== undefined ? row("Opening cashier float", money(t.openingCashierFloat)) : ""}
 ${t.cashReceived !== undefined ? row("Gross cash received", money(t.cashReceived)) : ""}
 ${t.handoverIn > 0.004 ? row("  of which handed over", money(t.handoverIn)) : ""}
-${row("Cash sales", `+${money(t.cashSales)}`)}
+${t.cashSales === null ? "" : row("Cash sales", `+${money(t.cashSales)}`)}
 ${optional("Cash refunds", t.cashRefunds, "-")}
 ${t.changeGiven !== undefined ? optional("Change given", t.changeGiven, "-") : ""}
 ${t.savedChange !== undefined ? optional("Saved change wallet", t.savedChange, "") : ""}
@@ -176,7 +178,7 @@ ${optional("Withdrawals", t.withdrawals, "-")}
 ${optional("Cash expenses", t.expenses, "-")}
 ${optional("Transfers in", t.transfersIn, "+")}
 ${optional("Transfers out", t.transfersOut, "-")}
-<div class="tot"><span>EXPECTED CASH</span><span>${money(t.expectedClosingCash)}</span></div>
+<div class="tot"><span>EXPECTED CASH</span><span>${t.expectedClosingCash === null ? "Hidden (blind count)" : money(t.expectedClosingCash)}</span></div>
 ${row("Actual closing cash", actual, true)}
 ${row("Cash difference", diff, true)}
 <hr class="d"/>

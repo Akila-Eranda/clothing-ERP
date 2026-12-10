@@ -2,6 +2,7 @@
  *  All layouts share pos-overlay.tsx for business logic — see pos-layout-contract.ts */
 
 export type PosLayoutId =
+  | "express"
   | "classic"
   | "retail-1"
   | "retail-2"
@@ -36,9 +37,16 @@ export type PosLayoutMeta = {
   ready: boolean;
 };
 
-export const POS_LAYOUT_DEFAULT: PosLayoutId = "classic";
+export const POS_LAYOUT_DEFAULT: PosLayoutId = "express";
 
 export const POS_LAYOUT_OPTIONS: readonly PosLayoutMeta[] = [
+  {
+    id: "express",
+    label: "Express (recommended)",
+    description: "Fast checkout: flat neutral screen, large readable bill, smart quick-cash keys. Same features as Classic.",
+    templateRef: "hexalyte-express",
+    ready: true,
+  },
   {
     id: "classic",
     label: "Classic (Hexalyte)",
@@ -137,6 +145,8 @@ export function getPosLayoutUi(id: PosLayoutId): PosLayoutUi {
         cardVariant: "square",
         checkoutWide: true,
       };
+    case "express":
+      return { ...CLASSIC_UI };
     default:
       return { ...CLASSIC_UI };
   }

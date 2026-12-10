@@ -217,6 +217,12 @@ async function request<T>(path: string, init: RequestInit = {}, attempt = 0): Pr
       message = (Array.isArray(body?.message) ? body.message.join(', ') : body?.message) ?? message;
       code = typeof body?.error === 'string' ? body.error : undefined;
     } catch {}
+    // The unlocked cashier was signed out on the server (register locked elsewhere): drop the token and
+    // let the POS screen ask for a PIN again.
+    if (res.status === 403 && code === 'POS_CASHIER_SIGNED_OUT') {
+      posCashierStorage.clear();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('pos-cashier-signed-out'));
+    }
     throw new ApiError(message, res.status, code);
   }
 

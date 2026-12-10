@@ -38,12 +38,12 @@ type Summary = {
   } | null;
   cash?: {
     openingFloat: number;
-    cashSalesNet: number;
+    cashSalesNet: number | null;
     cashExpenses: number;
     cashSupplierPayments: number;
     cashOut: number;
     refunds: number;
-    expectedInDrawer: number;
+    expectedInDrawer: number | null;
   };
 };
 
@@ -53,7 +53,7 @@ type ActiveShift = {
   openingCash?: number;
   openingTime?: string;
   summary?: {
-    expectedCash: number;
+    expectedCash: number | null;
     cashSales: number;
     cashExpenses: number;
     cashRefunds: number;
@@ -119,6 +119,8 @@ export function PosSalesReportPanel({
   const supplierPayments = summary?.supplierPayments ?? 0;
   const openingBalance = summary?.openingBalance ?? summary?.cash?.openingFloat ?? activeShift?.openingCash ?? 0;
   const netIncome = summary?.netIncome ?? income - expenses;
+  // Blind cash count: the API hides drawer figures from cashiers (null instead of a number).
+  const drawerHidden = activeShift?.summary?.expectedCash === null || summary?.cash?.expectedInDrawer === null;
   const liveDrawer =
     activeShift?.status === "OPEN"
       ? (activeShift.summary?.expectedCash ?? summary?.cash?.expectedInDrawer ?? 0)
@@ -207,22 +209,22 @@ export function PosSalesReportPanel({
               </div>
               <div className="text-right">
                 <p className="text-2xl font-black tabular-nums" style={{ color: "var(--pos-success)" }}>
-                  LKR {formatNumber(liveDrawer)}
+                  {drawerHidden ? "Hidden" : `LKR ${formatNumber(liveDrawer)}`}
                 </p>
-                <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>Expected in drawer</p>
+                <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>{drawerHidden ? "Blind cash count" : "Expected in drawer"}</p>
               </div>
             </div>
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4 pt-3 border-t" style={{ borderColor: "rgba(16,185,129,0.2)" }}>
               {[
                 { label: "Opening", value: openingBalance, color: "var(--pos-success-soft)" },
-                { label: "Cash sales", value: summary?.cash?.cashSalesNet ?? 0, color: "var(--pos-success-soft)" },
+                { label: "Cash sales", value: summary?.cash?.cashSalesNet ?? null, color: "var(--pos-success-soft)" },
                 { label: "Cash out", value: summary?.cash?.cashOut ?? 0, color: "#f87171" },
                 { label: "Shift income", value: income, color: "var(--pos-accent)" },
               ].map((s) => (
                 <div key={s.label}>
                   <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>{s.label}</p>
                   <p className="text-sm font-bold tabular-nums mt-0.5" style={{ color: s.color }}>
-                    LKR {formatNumber(s.value)}
+                    {s.value === null ? "—" : `LKR ${formatNumber(s.value)}`}
                   </p>
                 </div>
               ))}

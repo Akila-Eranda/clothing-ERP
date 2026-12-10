@@ -18,7 +18,9 @@ const VARIANCE_THRESHOLD = 500;
 interface ActiveShift {
   id: string;
   openingCash: number;
-  summary?: { expectedCash: number; cashSales: number; cashExpenses: number; cashRefunds: number };
+  summary?: { expectedCash: number | null; cashSales: number | null; cashExpenses: number | null; cashRefunds: number | null };
+  /** Blind cash count: the API hid the drawer figures (cashier counts without seeing the expected amount). */
+  blindCount?: boolean;
 }
 
 interface PosCashCloseProps {
@@ -67,9 +69,10 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
     () => Object.entries(denominations).reduce((s, [d, q]) => s + parseFloat(d) * (Number(q) || 0), 0),
     [denominations],
   );
+  const blind = active?.blindCount === true || (!!active?.summary && active.summary.expectedCash === null);
   const expected = active?.summary?.expectedCash ?? 0;
-  const variance = actualTotal > 0 ? Math.round((actualTotal - expected) * 100) / 100 : 0;
-  const needsApproval = Math.abs(variance) > VARIANCE_THRESHOLD;
+  const variance = !blind && actualTotal > 0 ? Math.round((actualTotal - expected) * 100) / 100 : 0;
+  const needsApproval = !blind && Math.abs(variance) > VARIANCE_THRESHOLD;
 
   const setCount = (denom: number, qty: string) => {
     const n = Math.max(0, parseInt(qty, 10) || 0);
@@ -78,22 +81,28 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
 
   const handleClose = React.useCallback(async () => {
     if (!active) return;
-    if (actualTotal <= 0) {
-      toast.error("Enter physical cash count");
+    // An empty drawer (all cash dropped / transferred) is a valid count, but must be confirmed so a
+    // forgotten count is never submitted as zero.
+    if (actualTotal <= 0 && !window.confirm("Your count is LKR 0. Close the shift with an empty drawer?")) {
       return;
     }
     setClosing(true);
     try {
-      const res = await api.post<{ needsApproval?: boolean; variance?: number }>(
+      const res = await api.post<{ needsApproval?: boolean; variance?: number | null }>(
         `/cash/${active.id}/close`,
         { actualCash: actualTotal, denominations, notes: notes || undefined },
       );
       const needs = res.data?.needsApproval;
-      const v = res.data?.variance ?? variance;
+      const serverVariance = res.data?.variance;
+      const v = typeof serverVariance === "number" ? serverVariance : blind ? undefined : variance;
       if (needs) {
-        toast.warning(`Shift closed — variance LKR ${formatNumber(Math.abs(v))} pending manager approval`);
+        toast.warning(
+          v === undefined
+            ? "Shift closed. The count differs from the system: a manager will review it."
+            : `Shift closed — variance LKR ${formatNumber(Math.abs(v))} pending manager approval`,
+        );
       } else {
-        toast.success("Cash shift closed successfully");
+        toast.success(blind ? "Shift closed. Count submitted." : "Cash shift closed successfully");
       }
       if (printAfterClose) await printReport(active.id);
       onClosed({ needsApproval: needs, variance: v });
@@ -102,7 +111,7 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
     } finally {
       setClosing(false);
     }
-  }, [active, actualTotal, denominations, notes, variance, onClosed, printAfterClose, printReport]);
+  }, [active, actualTotal, blind, denominations, notes, variance, onClosed, printAfterClose, printReport]);
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -160,6 +169,15 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto flex-1">
+          {blind ? (
+            <div className="rounded-xl p-3 text-sm" style={{ background: "var(--pos-card)", border: "1px solid var(--pos-border)" }}>
+              <p className="text-white font-semibold">Blind count</p>
+              <p className="text-xs mt-1" style={{ color: "var(--pos-muted)" }}>
+                Count every note and coin in the drawer and enter the quantities below. The expected amount is not
+                shown; the system compares your count after you close, and a manager reviews any difference.
+              </p>
+            </div>
+          ) : (
           <div className="rounded-xl p-3 text-sm space-y-1.5" style={{ background: "var(--pos-card)", border: "1px solid var(--pos-border)" }}>
             {[
               ["Opening float", active.openingCash],
@@ -177,6 +195,7 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
               <span style={{ color: "var(--pos-success)" }} className="tabular-nums">LKR {formatNumber(expected)}</span>
             </div>
           </div>
+          )}
 
           <div>
             <Label className="text-white/70 text-xs uppercase tracking-wide">Physical count</Label>
@@ -209,7 +228,7 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
             </div>
           </div>
 
-          {actualTotal > 0 && (
+          {!blind && actualTotal > 0 && (
             <div className="rounded-xl p-3 text-sm" style={{ background: variance < 0 ? "rgba(239,68,68,0.1)" : "rgba(16,185,129,0.08)", border: `1px solid ${variance < 0 ? "rgba(239,68,68,0.3)" : "rgba(16,185,129,0.25)"}` }}>
               <div className="flex justify-between">
                 <span style={{ color: "var(--pos-muted)" }}>Variance</span>
@@ -242,6 +261,8 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
             <input type="checkbox" checked={printAfterClose} onChange={(e) => setPrintAfterClose(e.target.checked)} />
             Print day-end report after closing ({receiptSettings.paperWidth === "58mm" ? "58" : "80"} mm thermal)
           </label>
+          {/* Blind count: the server gives the report only after the count is submitted. */}
+          {!blind && (
           <Button
             type="button"
             variant="outline"
@@ -252,11 +273,12 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
             {printing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
             Print current totals (shift stays open)
           </Button>
+          )}
           <Button
             onClick={() => void handleClose()}
-            disabled={closing || actualTotal <= 0}
+            variant="danger"
+            disabled={closing}
             className="w-full h-11 gap-2 font-bold"
-            style={{ background: "linear-gradient(135deg,#ef4444,#dc2626)" }}
           >
             {closing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Banknote className="h-4 w-4" />}
             Close Shift

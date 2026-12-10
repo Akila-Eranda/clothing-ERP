@@ -28,16 +28,19 @@ type CounterRow = { id: string; name: string; code: string; sortOrder?: number }
 
 type HandoverPreview = {
   required: boolean;
-  expectedCash: number;
+  /** null during a blind cash count: the incoming cashier counts without seeing the balance. */
+  expectedCash: number | null;
   pendingApproval: boolean;
   approvalThreshold?: number;
-  wallets: { registerId: string; cashierName: string; status: string; amount: number }[];
+  wallets: { registerId: string; cashierName: string; status: string; amount: number | null }[];
+  blindCount?: boolean;
 };
 
 type CounterCash = {
   counterId: string;
-  total: number;
-  wallets: { registerId: string; cashierId: string; cashierName: string; status: string; amount: number }[];
+  /** null during a blind cash count (drawer balances hidden from cashiers). */
+  total: number | null;
+  wallets: { registerId: string; cashierId: string; cashierName: string; status: string; amount: number | null }[];
 };
 
 export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNameProp }: PosShiftGateProps) {
@@ -186,12 +189,15 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
         toast.error("The previous shift on this counter is waiting for variance approval");
         return;
       }
-      const counted = countIt ? parseFloat(countedCash) : undefined;
-      if (countIt && (counted === undefined || !Number.isFinite(counted) || counted < 0)) {
-        toast.error("Enter the cash you counted, or untick \"I counted the drawer\"");
+      // Blind count: the incoming cashier must count; the server compares and asks for a reason / manager.
+      const handoverBlind = handover.expectedCash === null;
+      const mustCount = countIt || handoverBlind;
+      const counted = mustCount ? parseFloat(countedCash) : undefined;
+      if (mustCount && (counted === undefined || !Number.isFinite(counted) || counted < 0)) {
+        toast.error(handoverBlind ? "Count the drawer and enter the amount" : "Enter the cash you counted, or untick \"I counted the drawer\"");
         return;
       }
-      const hasDifference = countIt && Math.abs((counted ?? 0) - handover.expectedCash) > 0.004;
+      const hasDifference = !handoverBlind && countIt && Math.abs((counted ?? 0) - (handover.expectedCash ?? 0)) > 0.004;
       if (hasDifference && !handoverReason.trim()) {
         toast.error("Enter a reason for the cash handover difference");
         return;
@@ -201,15 +207,16 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
         if (counterId) writePosCounterId(counterId);
         // A counted difference above the limit needs a manager's own PIN (never the terminal login).
         const res = await withManagerApproval("Approve cash handover difference", (headers) =>
-          api.post<{ handover?: { countedCash: number; variance: number } }>("/cash/open", {
-            openingCash: handover.expectedCash,
+          api.post<{ handover?: { countedCash: number; variance: number | null } }>("/cash/open", {
+            // Ignored by the API on a handover (it uses the drawer balance or the count).
+            openingCash: handover.expectedCash ?? counted ?? 0,
             counterId,
-            ...(countIt ? { countedCash: counted } : {}),
+            ...(mustCount ? { countedCash: counted } : {}),
             ...(handoverReason.trim() ? { reason: handoverReason.trim() } : {}),
           }, headers ? { headers } : undefined));
         const h = res.data?.handover;
-        const diff = h && Math.abs(h.variance) > 0.004 ? ` (difference LKR ${formatNumber(h.variance)})` : "";
-        toast.success(`Counter taken over with LKR ${formatNumber(h?.countedCash ?? handover.expectedCash)}${diff}`);
+        const diff = h && typeof h.variance === "number" && Math.abs(h.variance) > 0.004 ? ` (difference LKR ${formatNumber(h.variance)})` : "";
+        toast.success(`Counter taken over with LKR ${formatNumber(h?.countedCash ?? handover.expectedCash ?? counted ?? 0)}${diff}`);
         onShiftReady();
       } catch (e: unknown) {
         toast.error(e instanceof ManagerApprovalCancelled ? "Handover not approved — nothing was changed" : (e as Error).message || "Handover failed");
@@ -406,7 +413,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
               </option>
               {counters.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({c.code}) · LKR {formatNumber(counterCash[c.id]?.total ?? 0)}
+                  {c.name} ({c.code}){counterCash[c.id]?.total != null ? ` · LKR ${formatNumber(counterCash[c.id]!.total!)}` : ""}
                 </option>
               ))}
             </select>
@@ -420,7 +427,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                     Cash in {selectedCounter.name}
                   </p>
                   <p className="text-base font-bold tabular-nums text-white">
-                    LKR {formatNumber(selectedCash?.total ?? 0)}
+                    {selectedCash && selectedCash.total === null ? "Hidden (blind count)" : `LKR ${formatNumber(selectedCash?.total ?? 0)}`}
                   </p>
                 </div>
                 {selectedCash && selectedCash.wallets.length > 0 ? (
@@ -432,7 +439,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                           {w.registerId === activeRegisterId ? " (you)" : ""}
                           {w.status !== "OPEN" ? " · closed, not cleared" : ""}
                         </span>
-                        <span className="tabular-nums text-white/80">LKR {formatNumber(w.amount)}</span>
+                        {w.amount !== null && <span className="tabular-nums text-white/80">LKR {formatNumber(w.amount)}</span>}
                       </div>
                     ))}
                   </div>
@@ -474,14 +481,20 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                 {handover.wallets.map((w) => (
                   <div key={w.registerId} className="flex items-center justify-between gap-2 text-[11px] text-white/80">
                     <span className="truncate">{w.cashierName}{w.status !== "OPEN" ? " · closed, not cleared" : ""}</span>
-                    <span className="tabular-nums">LKR {formatNumber(w.amount)}</span>
+                    {w.amount !== null && <span className="tabular-nums">LKR {formatNumber(w.amount)}</span>}
                   </div>
                 ))}
               </div>
+              {handover.expectedCash === null ? (
+                <p className="text-xs border-t pt-2 text-white/80" style={{ borderColor: "var(--pos-border)" }}>
+                  Blind count: count the drawer and enter the amount. The system compares it with the balance after you submit.
+                </p>
+              ) : (
               <div className="flex items-center justify-between border-t pt-2" style={{ borderColor: "var(--pos-border)" }}>
                 <span className="text-xs" style={{ color: "var(--pos-muted)" }}>Drawer balance you take over</span>
                 <span className="text-lg font-bold tabular-nums text-white">LKR {formatNumber(handover.expectedCash)}</span>
               </div>
+              )}
               <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
                 The balance carries over to your shift and is not reset to zero. The previous shift is closed and handed to main cash.
               </p>
@@ -491,6 +504,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                 </p>
               ) : (
                 <>
+                  {handover.expectedCash !== null && (
                   <label className="flex items-center gap-2 text-xs text-white/80">
                     <input
                       type="checkbox"
@@ -499,7 +513,8 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                     />
                     I counted the drawer
                   </label>
-                  {countIt && (
+                  )}
+                  {(countIt || handover.expectedCash === null) && (
                     <div className="space-y-1">
                       <Label htmlFor="handover-counted" className="text-white/70 text-xs">Counted cash (LKR)</Label>
                       <Input
@@ -509,10 +524,10 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                         autoFocus
                         value={countedCash}
                         onChange={(e) => setCountedCash(e.target.value.replace(/[^\d.]/g, ""))}
-                        placeholder={formatNumber(handover.expectedCash)}
+                        placeholder={handover.expectedCash === null ? "Counted amount" : formatNumber(handover.expectedCash)}
                         className="h-11 text-lg font-bold bg-[var(--pos-input)] border-[var(--pos-border)]"
                       />
-                      {countedCash !== "" && Number.isFinite(parseFloat(countedCash)) && (
+                      {handover.expectedCash !== null && countedCash !== "" && Number.isFinite(parseFloat(countedCash)) && (
                         <p
                           className="text-[11px]"
                           style={{
@@ -527,9 +542,11 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                             : ""}
                         </p>
                       )}
-                      {Math.abs((parseFloat(countedCash) || 0) - handover.expectedCash) > 0.004 && (
+                      {(handover.expectedCash === null || Math.abs((parseFloat(countedCash) || 0) - handover.expectedCash) > 0.004) && (
                         <div className="space-y-1">
-                          <Label htmlFor="handover-reason" className="text-white/70 text-xs">Reason for difference</Label>
+                          <Label htmlFor="handover-reason" className="text-white/70 text-xs">
+                            {handover.expectedCash === null ? "Note (needed if your count differs)" : "Reason for difference"}
+                          </Label>
                           <Input
                             id="handover-reason"
                             value={handoverReason}

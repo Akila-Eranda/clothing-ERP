@@ -135,6 +135,8 @@ export interface PosKeyboardContext {
   focusCheckoutCoupon: () => void;
   focusCheckoutPartialPay: () => void;
   setQuickCash: (amt: number) => void;
+  /** Quick cash amounts shown on the keypad: [exact, next notes…] (Ctrl+1–4). */
+  quickCashAmounts: number[];
   payStateAllowPartial: boolean;
   payStateSplitMode: boolean;
   /** Cart customer dropdown (F4) */
@@ -716,9 +718,9 @@ export function usePosKeyboard(ctx: PosKeyboardContext) {
         }
         if ((e.ctrlKey || e.metaKey) && /^[1-4]$/.test(e.key)) {
           e.preventDefault();
-          const amounts = [500, 1000, 2000, 5000];
+          const amount = ctx.quickCashAmounts[parseInt(e.key, 10) - 1];
           ctx.setActivePayment("CASH");
-          ctx.setQuickCash(amounts[parseInt(e.key, 10) - 1]!);
+          if (amount !== undefined) ctx.setQuickCash(amount);
           return;
         }
         if (!inInput && e.key === "ArrowLeft" && !e.ctrlKey && !e.shiftKey && !e.altKey) {

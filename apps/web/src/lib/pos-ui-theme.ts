@@ -130,3 +130,79 @@ export function posUiCssVars(
     "--pos-toggle-off": "#1e3356",
   }, resolved, colors);
 }
+
+/**
+ * Express layout: neutral, flat retail palette (no navy tint, no gradients). Keeps the shop's accent and
+ * success colours; every gradient token becomes a solid colour. Spread after posUiCssVars().
+ */
+export function posExpressCssVars(
+  mode?: string | null,
+  colors?: Partial<PosUiColors> | null,
+): PosUiVars {
+  const accent = colors?.accent || POS_COLOR_DEFAULTS.accent;
+  const success = colors?.success || POS_COLOR_DEFAULTS.success;
+  const flat = {
+    "--pos-accent-2": accent,
+    "--pos-accent-grad": accent,
+    "--pos-success-2": success,
+    "--pos-success-grad": success,
+    "--pos-violet-soft": accent,
+    "--pos-shadow": "none",
+  };
+  if (resolvePosUiMode(mode) === "light") {
+    return {
+      ...flat,
+      "--pos-bg": "#F2F3F5",
+      "--pos-panel": "#FFFFFF",
+      "--pos-card": "#FFFFFF",
+      "--pos-elevated": "#F7F8F9",
+      "--pos-input": "#F2F3F5",
+      "--pos-border": "#DFE1E5",
+      "--pos-border-strong": "#A3A8B0",
+      "--pos-muted": "#4B5058",
+      "--pos-muted-2": "#6B7079",
+      "--pos-text": "#14161A",
+      "--pos-text-secondary": "#24272C",
+      "--pos-text-soft": "#3A3E45",
+      "--pos-kbd": "#E6E8EB",
+      "--pos-hover": "rgba(20,22,26,0.05)",
+      "--pos-pin-bg": "#F2F3F5",
+      "--pos-thumb": "#EEF0F2",
+      "--pos-thumb-icon": "#8A8F97",
+      "--pos-sales-bg": "#FFFFFF",
+      "--pos-sales-fg": "#14161A",
+      "--pos-sales-muted": "#6B7079",
+      "--pos-btn-bg": "#3A3E45",
+      "--pos-toggle-off": "#C9CCD1",
+      "--pos-product-card": colors?.cardBg || "#FFFFFF",
+      "--pos-product-border": colors?.cardBorder || "#DFE1E5",
+    };
+  }
+  return {
+    ...flat,
+    "--pos-bg": "#141517",
+    "--pos-panel": "#1B1C1F",
+    "--pos-card": "#222327",
+    "--pos-elevated": "#202125",
+    "--pos-input": "#26282C",
+    "--pos-border": "#303237",
+    "--pos-border-strong": "#45484F",
+    "--pos-muted": "#A3A7AE",
+    "--pos-muted-2": "#83878F",
+    "--pos-text": "#F3F4F6",
+    "--pos-text-secondary": "#DCDEE2",
+    "--pos-text-soft": "#B4B8BF",
+    "--pos-kbd": "#303237",
+    "--pos-hover": "rgba(255,255,255,0.06)",
+    "--pos-pin-bg": "#141517",
+    "--pos-thumb": "#26282C",
+    "--pos-thumb-icon": "rgba(255,255,255,0.28)",
+    "--pos-sales-bg": "#222327",
+    "--pos-sales-fg": "#F3F4F6",
+    "--pos-sales-muted": "#A3A7AE",
+    "--pos-btn-bg": "#26282C",
+    "--pos-toggle-off": "#303237",
+    "--pos-product-card": colors?.cardBg || "#222327",
+    "--pos-product-border": colors?.cardBorder || "#303237",
+  };
+}

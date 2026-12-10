@@ -1,3 +1,6 @@
+import { AUTO_LOCK_MAX_MINUTES, resolveAutoLockMinutes } from '@/modules/pos/pos-session.helper';
+import { resolveDiscountPolicy } from '@/modules/pos/pos-discount-policy.helper';
+import { resolveBlindCashCount } from '@/shared/security/blind-cash-count.helper';
 import { Authenticated } from '@/common/decorators/authenticated.decorator';
 import { RequireAnyPermissions } from '@/common/decorators/permissions.decorator';
 import { Module } from '@nestjs/common';
@@ -5,7 +8,8 @@ import { Controller, Get, Post, Put, Body, Param, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { IsString, IsOptional, IsEmail, MinLength, MaxLength, IsEnum, IsNumber, IsArray, IsBoolean, Min, Max, ValidateIf, IsIn } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsString, IsOptional, IsEmail, MinLength, MaxLength, IsEnum, IsNumber, IsArray, IsBoolean, Min, Max, ValidateIf, IsIn, IsInt, ValidateNested } from 'class-validator';
 import { ABSOLUTE_MAX_CASH_AMOUNT, DEFAULT_MAX_OPENING_FLOAT, resolveMaxOpeningFloat } from '@/shared/opening-float.helper';
 import { resolveScaleBarcodeMode } from '@/modules/pos/pos-scale-barcode.helper';
 import { DEFAULT_QR_FEE_PERCENT, DEFAULT_QR_FEE_THRESHOLD, MAX_QR_FEE_PERCENT, MAX_QR_FEE_THRESHOLD, qrFeeSettingsError, resolveQrFeeSettings } from '@/shared/qr-fee.helper';
@@ -71,6 +75,13 @@ export class ReceiptSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() printerName?: string;
 }
 
+export class DiscountPolicyDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() enabled?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) @Max(100) cashierMaxPercent?: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) @Max(100) managerMaxPercent?: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() reasonRequired?: boolean;
+}
+
 export class PosSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() allowNegativeStock?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() autoPrint?: boolean;
@@ -96,7 +107,14 @@ export class PosSettingsDto {
   qrFeePercent?: number;
   @ApiPropertyOptional({ description: 'How the shop label scale encodes digits 8-12 of its EAN-13 labels: AUTO (default, price when >= LKR 1.00 else weight), PRICE or WEIGHT.', enum: ['AUTO', 'PRICE', 'WEIGHT'] })
   @IsOptional() @IsIn(['AUTO', 'PRICE', 'WEIGHT']) scaleBarcodeMode?: 'AUTO' | 'PRICE' | 'WEIGHT';
+  @ApiPropertyOptional({ description: 'Minutes of inactivity before the POS locks for the next cashier (0 = never). Default 10.' })
+  @IsOptional() @IsInt() @Min(0) @Max(AUTO_LOCK_MAX_MINUTES) autoLockMinutes?: number;
+  @ApiPropertyOptional({ description: 'Blind cash count: cashiers count the drawer without seeing the expected amount. Default on.' })
+  @IsOptional() @IsBoolean() blindCashCount?: boolean;
+  @ApiPropertyOptional({ type: () => DiscountPolicyDto, description: 'Manual discount limits per role (off by default)' })
+  @IsOptional() @ValidateNested() @Type(() => DiscountPolicyDto) discountPolicy?: DiscountPolicyDto;
 }
+
 
 export class BillMessageTemplateDto {
   @ApiPropertyOptional({ description: 'Template with {placeholders}. Empty / null restores the default.' })
@@ -1321,7 +1339,9 @@ export class TenantsService {
     const bool = (v: unknown, fallback: boolean) =>
       typeof v === 'boolean' ? v : fallback;
     const layoutRaw = pos['posLayout'];
+    // Unset → 'express' (the recommended fast-checkout layout); shops that saved a layout keep it.
     const posLayout =
+      layoutRaw === 'express' ||
       layoutRaw === 'classic' ||
       layoutRaw === 'retail-1' ||
       layoutRaw === 'retail-2' ||
@@ -1329,7 +1349,7 @@ export class TenantsService {
       layoutRaw === 'retail-4' ||
       layoutRaw === 'retail-5'
         ? layoutRaw
-        : 'classic';
+        : 'express';
     return {
       allowNegativeStock: bool(pos['allowNegativeStock'] ?? s['allowNegativeStock'] ?? s['negativeStock'], true),
       autoPrint: bool(pos['autoPrint'] ?? s['autoPrint'], false),
@@ -1347,6 +1367,9 @@ export class TenantsService {
       defaultQrFeeThreshold: DEFAULT_QR_FEE_THRESHOLD,
       defaultQrFeePercent: DEFAULT_QR_FEE_PERCENT,
       scaleBarcodeMode: resolveScaleBarcodeMode(s),
+      autoLockMinutes: resolveAutoLockMinutes(s),
+      blindCashCount: resolveBlindCashCount(s),
+      discountPolicy: resolveDiscountPolicy(s),
     };
   }
 
@@ -1441,6 +1464,11 @@ export class TenantsService {
                   ...(dto.qrFeeThreshold !== undefined ? { qrFeeThreshold: dto.qrFeeThreshold } : {}),
                   ...(dto.qrFeePercent !== undefined ? { qrFeePercent: dto.qrFeePercent } : {}),
                   ...(dto.scaleBarcodeMode !== undefined ? { scaleBarcodeMode: dto.scaleBarcodeMode } : {}),
+                  ...(dto.autoLockMinutes !== undefined ? { autoLockMinutes: dto.autoLockMinutes } : {}),
+                  ...(dto.blindCashCount !== undefined ? { blindCashCount: dto.blindCashCount } : {}),
+                  ...(dto.discountPolicy !== undefined
+                    ? { discountPolicy: { ...resolveDiscountPolicy({ pos: current }), ...dto.discountPolicy } }
+                    : {}),
                 },
               },
             },

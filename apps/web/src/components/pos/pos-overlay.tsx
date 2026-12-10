@@ -4,7 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { createNextSaleGuard } from "@/lib/pos-next-sale";
 import { motion, AnimatePresence } from "framer-motion";
-import { Wallet, PiggyBank, Search, ShoppingCart, Plus, Minus, Trash2, User, Tag, Receipt, Banknote, CreditCard, PauseCircle, PlayCircle, Package, X, Check, Loader2, Star, CheckCircle2, Printer, Clock, Delete, Keyboard, Scan, BarChart2, RotateCcw, Settings, Lock, Users, FileText, ShoppingBag, Heart, RefreshCw, TrendingUp, TrendingDown, Menu, Wifi, ChevronRight, ChevronDown, ChevronLeft, AlertCircle, AlertTriangle, ExternalLink, UserCheck, Wrench, Monitor, Gift, Volume2, Hand, PackagePlus, FileCheck, Maximize2, Minimize2, Sparkles, Moon, Sun, MessageCircle, PanelLeftClose, PanelLeft, Landmark, QrCode, ArrowLeftRight, Smartphone } from "lucide-react";
+import { Wallet, PiggyBank, Search, ShoppingCart, Plus, Minus, Trash2, User, Tag, Receipt, Banknote, CreditCard, PauseCircle, PlayCircle, Package, X, Check, Loader2, Star, CheckCircle2, Printer, Clock, Delete, Keyboard, Scan, BarChart2, RotateCcw, Settings, Lock, Users, FileText, ShoppingBag, Heart, RefreshCw, TrendingUp, TrendingDown, Menu, Wifi, ChevronRight, ChevronDown, ChevronLeft, AlertCircle, AlertTriangle, ExternalLink, UserCheck, Wrench, Monitor, Gift, Volume2, Hand, PackagePlus, FileCheck, Maximize2, Minimize2, Sparkles, Moon, Sun, MessageCircle, PanelLeftClose, PanelLeft, Landmark, QrCode, ArrowLeftRight, Smartphone, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -19,7 +19,7 @@ import { BILL_ONLY_MANAGER_MESSAGE, canSellBillOnlyItems, cartHasBillOnlyItems, 
 import { cn } from "@/lib/utils";
 import { useReceiptSettings, notifyReceiptSettingsUpdated, setLocalPosTheme, type ReceiptSettings } from "@/lib/use-receipt-settings";
 import { receiptMoney, receiptSoftwareCreditHtml, receiptThemeStyleBlock } from "@/lib/receipt-theme";
-import { posUiCssVars, resolvePosUiMode } from "@/lib/pos-ui-theme";
+import { posUiCssVars, resolvePosUiMode, posExpressCssVars } from "@/lib/pos-ui-theme";
 import { POS_COLOR_DEFAULTS, usePosUiColors } from "@/lib/pos-ui-colors";
 import { posToolbarBtnStyle } from "@/lib/pos-toolbar-colors";
 import { getPosLayoutMeta, getPosLayoutUi } from "@/lib/pos-layouts";
@@ -39,6 +39,7 @@ import { openCustomerDisplayFromClick, getCustomerDisplayUrl, CUSTOMER_DISPLAY_W
 import { usePosCustomerDisplayPublisher, type ThankYouSale } from "@/lib/use-pos-customer-display-publisher";
 import { barcodeLookupCandidates, findAllProductsByBarcodeCode, findProductByBarcodeCode, isLikelyBarcodeScan, matchesCachedBarcode } from "@/lib/pos-barcode";
 import { executeReceiptPrint } from "@/lib/receipt-print";
+import { cashTenderSuggestions } from "@/lib/pos-cash-tender";
 import { resolvePublicAssetUrl } from "@/lib/upload";
 import { receiptInvoiceBarcodeHtml } from "@/lib/print-tag-document";
 import { useShopWorkspace, hasShopModule } from "@/lib/use-shop-profile";
@@ -57,6 +58,7 @@ import { PosShiftGate } from "@/components/pos/pos-shift-gate";
 import { PosCashClose } from "@/components/pos/pos-cash-close";
 import { PosTransferFundsModal } from "@/components/pos/pos-transfer-funds-modal";
 import { PosCashInModal } from "@/components/pos/pos-cash-in-modal";
+import { PosPriceCheckModal } from "@/components/pos/pos-price-check-modal";
 import { PosWalletDepositModal } from "@/components/pos/pos-wallet-deposit-modal";
 import { PosQuickGrnPanel } from "@/components/pos/pos-quick-grn-panel";
 import { newClientRequestId } from "@/lib/submit-key";
@@ -296,6 +298,8 @@ interface SaleReceipt {
   tax: number;
   savings?: number;
   cashTendered?: number;
+  /** Reprint of an earlier bill: printed as a DUPLICATE COPY (standard: a copy must never pass as a second original). */
+  isCopy?: boolean;
 }
 
 function receiptItemName(productName: string, variantName?: string) {
@@ -392,6 +396,21 @@ const PAYMENT_METHOD_COLOR: Record<string, string> = {
   WALLET: "#ec4899",
 };
 const paymentMethodLabel = (method: string) => method.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+
+
+/** Cash keypad: digits plus a quick-cash column (Q0 = exact bill, Q1–Q3 = next notes up). */
+const CASH_KEYPAD_ROWS = [["7","8","9","Q0"],["4","5","6","Q1"],["1","2","3","Q2"],["0",".","DEL","Q3"]];
+
+function QuickCashLabel({ index, amount }: { index: number; amount: number }) {
+  const text = amount.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (index !== 0) return <span className="tabular-nums">{text}</span>;
+  return (
+    <span className="flex flex-col items-center leading-tight">
+      <span className="text-[10px] font-semibold uppercase tracking-wide opacity-80">Exact</span>
+      <span className="tabular-nums text-xs">{text}</span>
+    </span>
+  );
+}
 
 export function POSOverlay({ posOnly = false }: POSOverlayProps) {
   const { posOpen, closePos } = useUIStore();
@@ -571,6 +590,7 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
   const [showCashClose, setShowCashClose] = React.useState(false);
   const [showTransferFunds, setShowTransferFunds] = React.useState(false);
   const [showCashIn, setShowCashIn] = React.useState(false);
+  const [showPriceCheck, setShowPriceCheck] = React.useState(false);
   const [showWalletDeposit, setShowWalletDeposit] = React.useState(false);
   const [pinLocked, setPinLocked] = React.useState(false);
   const [pinEntry, setPinEntry] = React.useState("");
@@ -578,6 +598,8 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
   const [pinBusy, setPinBusy] = React.useState(false);
   const [hasServerPin, setHasServerPin] = React.useState(false);
   const [activeCashier, setActiveCashier] = React.useState<PosActiveCashier | null>(null);
+  // Latest lockCashier, for the POS-open effect declared above it.
+  const lockCashierRef = React.useRef<((reason?: unknown) => Promise<void>) | null>(null);
   const [settingNewPin, setSettingNewPin] = React.useState("");
   const [settingConfirmPin, setSettingConfirmPin] = React.useState("");
   const [dayEndLoading, setDayEndLoading] = React.useState(false);
@@ -1220,6 +1242,13 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
         // or legacy localStorage PIN exists
         const legacy = typeof window !== "undefined" && !!localStorage.getItem("pos_pin");
         if (r.data?.hasPin || legacy) {
+          // A cashier still signed in from the last time the POS was open (closed / page reloaded mid-bill) is
+          // signed out before locking, and their unfinished bill is held under their name so the next cashier
+          // never charges it as their own. If holding fails the lock still happens (the error is shown).
+          if (posCashierStorage.getToken()) {
+            if (lockCashierRef.current) await lockCashierRef.current("close");
+            if (posCashierStorage.getToken()) await api.post("/pos/pin/lock", { reason: "close" }).catch(() => undefined);
+          }
           posCashierStorage.clear();
           setActiveCashier(null);
           setPinLocked(true);
@@ -1445,6 +1474,8 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     [items, discount, discountType, payState.couponDiscount, tierDiscountAmt, taxRate],
   );
   const changeAmt = numpad ? Math.max(0, parseFloat(numpad) - totalAmt) : 0;
+  // Quick cash keys: Exact, then the next notes above the bill (Ctrl+1–4).
+  const quickCashAmounts = React.useMemo(() => cashTenderSuggestions(totalAmt), [totalAmt]);
   // QR fee shown before the cashier confirms (the API works it out again and refuses the sale if it differs).
   const qrFeeSettings = React.useMemo(() => qrFeeSettingsOf(posTenantSettings), [posTenantSettings]);
   const qrBillAmount = (() => {
@@ -1839,16 +1870,90 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     }
   }, [pinEntry, pinBusy, loadTodayStats]);
 
-  /** Lock POS for cashier switch — clear unlock token so API stops attributing to previous cashier. */
-  const lockCashier = React.useCallback(() => {
-    posCashierStorage.clear();
-    setActiveCashier(null);
-    setSearch("");
-    setPinLocked(true);
-    setPinEntry("");
-    setPinError(false);
-    searchRef.current?.blur();
-  }, []);
+  /**
+   * Lock the till for the next cashier (switch, idle lock). Standard till rules:
+   * - the current bill is parked as a held bill under ITS cashier before the token is cleared, so the next
+   *   cashier never inherits (or rings up) someone else's cart; if parking fails nothing is locked;
+   * - the sign-out is recorded on the server (who was at the till until when);
+   * - the unlock token is cleared so the API stops attributing sales to the previous cashier.
+   */
+  const lockingRef = React.useRef(false);
+  const lockCashier = React.useCallback(async (reasonArg?: unknown) => {
+    if (lockingRef.current) return;
+    const reason = reasonArg === "idle" || reasonArg === "close" ? reasonArg : "switch";
+    lockingRef.current = true;
+    try {
+      if (items.length > 0) {
+        try {
+          if (activeHeldBillId) await api.delete(`/pos/hold/${activeHeldBillId}`);
+          const who = activeCashier?.name ?? posCashierStorage.getCashier()?.name ?? user?.name ?? "cashier";
+          await api.post("/pos/hold", {
+            label: `${who} · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+            data: getHoldPayload(),
+          });
+          clearCart();
+          setCartNotes("");
+          setDiscountInput("");
+          setDiscountEditType("percentage");
+          toast.info("Current bill held — the cashier can restore it after signing in again");
+        } catch (e: unknown) {
+          toast.error(`Could not hold the current bill, so the till was not locked: ${(e as Error).message ?? "error"}`);
+          return;
+        }
+      }
+      // Sign-out record for the cashier still signed in (best effort: never keeps the till unlocked).
+      if (posCashierStorage.getToken()) {
+        await api.post("/pos/pin/lock", { reason }).catch(() => undefined);
+      }
+      posCashierStorage.clear();
+      setActiveCashier(null);
+      setSearch("");
+      setPinLocked(true);
+      setPinEntry("");
+      setPinError(false);
+      searchRef.current?.blur();
+      void loadHeldBills();
+    } finally {
+      lockingRef.current = false;
+    }
+  }, [items.length, activeHeldBillId, activeCashier?.name, user?.name, getHoldPayload, clearCart, loadHeldBills]);
+
+  lockCashierRef.current = lockCashier;
+
+  // The server refused the unlock token (that cashier was signed out): ask for a PIN again.
+  React.useEffect(() => {
+    const onSignedOut = () => {
+      setActiveCashier(null);
+      if (hasServerPin) {
+        setPinLocked(true);
+        setPinEntry("");
+        setPinError(false);
+      }
+      toast.warning("The cashier was signed out. Unlock the register with your PIN.");
+    };
+    window.addEventListener("pos-cashier-signed-out", onSignedOut);
+    return () => window.removeEventListener("pos-cashier-signed-out", onSignedOut);
+  }, [hasServerPin]);
+
+  // Idle auto-lock (shop setting autoLockMinutes, default 10, 0 = off): only for PIN tills, only with an
+  // empty cart (a cashier mid-sale is never locked out), never during checkout.
+  const autoLockMinutes = typeof posTenantSettings.autoLockMinutes === "number" ? posTenantSettings.autoLockMinutes : 10;
+  React.useEffect(() => {
+    if (!posOpen || pinLocked || !hasServerPin || !activeCashier || autoLockMinutes <= 0) return;
+    if (items.length > 0 || checkoutLoading) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const arm = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { void lockCashier("idle"); }, autoLockMinutes * 60_000);
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach((ev) => window.addEventListener(ev, arm, { passive: true }));
+    arm();
+    return () => {
+      if (timer) clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, arm));
+    };
+  }, [posOpen, pinLocked, hasServerPin, activeCashier, autoLockMinutes, items.length, checkoutLoading, lockCashier]);
 
 
 
@@ -1944,7 +2049,7 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     });
     return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Receipt ${r.invoiceNumber}</title><style>${css}</style></head><body>
 <div class="hdr">${logoHtml}<div class="shop">${s.shopName || APP_NAME}</div>${s.tagline ? `<div class="tag">${s.tagline}</div>` : ""}${addr}${contactHtml}${headerMsg}</div>
-<div class="badge">Tax Invoice</div>
+<div class="badge">Tax Invoice</div>${r.isCopy ? `<div class="badge">*** DUPLICATE COPY ***</div><div class="row"><span>Reprinted</span><span>${new Date().toLocaleString()}</span></div>` : ""}
 <div class="meta">
   <div class="row"><span>Invoice</span><span><b>${r.invoiceNumber}</b></span></div>
   <div class="row"><span>Date</span><span>${dateStr}</span></div>
@@ -1970,6 +2075,38 @@ ${barcodeHtml}
 ${receiptSoftwareCreditHtml()}
 </body></html>`;
   }, [user, activeCashier, receiptSettings]);
+
+  // Void: one request key per bill, so a retry after a timeout cannot refund twice (the API is idempotent on it).
+  const voidKeysRef = React.useRef(new Map<string, string>());
+  const [voidingId, setVoidingId] = React.useState<string | null>(null);
+  const voidSale = React.useCallback(async (saleId: string, invoiceNumber: string) => {
+    const reason = window.prompt(
+      `Void bill ${invoiceNumber}?
+
+Everything still on the bill is returned: stock goes back and the customer is refunded to the original payment method.
+
+Reason (required):`,
+    );
+    if (reason === null) return;
+    if (reason.trim().length < 5) { toast.error("Enter a void reason (at least 5 characters)"); return; }
+    let key = voidKeysRef.current.get(saleId);
+    if (!key) { key = newClientRequestId(); voidKeysRef.current.set(saleId, key); }
+    setVoidingId(saleId);
+    try {
+      const res = await api.post<{ void: { returnNumber: string; refundAmount: number } }>(
+        `/returns/sales/${saleId}/void`,
+        { reason: reason.trim(), clientRequestId: key },
+      );
+      voidKeysRef.current.delete(saleId);
+      const v = res.data.void;
+      toast.success(`Bill ${invoiceNumber} voided (${v.returnNumber}). Refund LKR ${formatNumber(v.refundAmount)}.`);
+      void loadOrders();
+    } catch (e: unknown) {
+      toast.error((e as Error).message ?? "Failed to void the bill", { duration: 6000 });
+    } finally {
+      setVoidingId(null);
+    }
+  }, [loadOrders]);
 
   const reprintSale = React.useCallback(async (saleId: string) => {
     setReprintingId(saleId);
@@ -1997,6 +2134,7 @@ ${receiptSoftwareCreditHtml()}
         discount: (s.discountAmount ?? 0) + (s.loyaltyDiscount ?? 0),
         tax: s.taxAmount ?? 0,
         savings: (s.discountAmount ?? 0) + (s.loyaltyDiscount ?? 0),
+        isCopy: true,
       };
       await executeReceiptPrint({
         html: buildReceiptHtml(receipt),
@@ -2005,7 +2143,9 @@ ${receiptSoftwareCreditHtml()}
         settings: receiptSettings,
         title: `Reprint ${s.invoiceNumber}`,
       });
-      toast.success(`Reprinted ${s.invoiceNumber}`);
+      // Reprints are recorded (who reprinted which bill, when); a failed record never blocks the print.
+      void api.post(`/pos/sales/${saleId}/reprint`, {}).catch(() => undefined);
+      toast.success(`Reprinted ${s.invoiceNumber} (duplicate copy)`);
     } catch (e: unknown) {
       toast.error((e as Error).message ?? "Reprint failed");
     } finally {
@@ -2232,6 +2372,14 @@ ${receiptSoftwareCreditHtml()}
       }
     }
     if (cartHasBillOnlyItems(items) && !operatorCanSellBillOnly()) { toast.error(BILL_ONLY_MANAGER_MESSAGE, { duration: 6000 }); return; }
+    // Shop discount policy: a manual (line or bill) discount needs a reason. Asked once per bill, sent with the sale.
+    let discountReason: string | undefined;
+    const hasManualDiscount = discount > 0 || items.some((i) => (i.discountAmount ?? 0) > 0);
+    if (hasManualDiscount && posTenantSettings.discountPolicy?.enabled && posTenantSettings.discountPolicy.reasonRequired) {
+      const entered = window.prompt("Reason for the discount (required by shop policy):");
+      if (!entered?.trim()) { toast.error("Enter a reason for the discount"); return; }
+      discountReason = entered.trim().slice(0, 200);
+    }
     // Everything above is synchronous (no await), so taking the latch here is race-free.
     if (!checkoutLatchRef.current.tryEnter()) return;
     saleConfirmedRef.current = null;
@@ -2240,6 +2388,7 @@ ${receiptSoftwareCreditHtml()}
       const pm = new Map<string, ProductItem>(products.map((p) => [p.variantId, p]));
       const payload={
         customerId:customer?.id,
+        ...(discountReason ? { discountReason } : {}),
         items:items.map(i=>({
           variantId: i.isCustom ? undefined : i.variantId,
           isCustom: !!i.isCustom,
@@ -2476,7 +2625,7 @@ ${receiptSoftwareCreditHtml()}
         setSelectedCartIdx(-1);
       }
     } finally{setCheckoutLoading(false);checkoutLatchRef.current.leave();}
-  },[items,checkoutLoading,activePayment,numpad,totalAmt,products,customer,discountAmount,couponCode,loyaltyPointsToRedeem,payState,clearCart,cartNotes,activeHeldBillId,helperEmployeeId,giftVoucherCode,chequeNumber,cardLast4,payBankAccountId,payQrCodeId,bankAccounts,soundAlerts,loadHeldBills,applySoldStockLocally,loadTodayStats,refreshPrinterStatus,pendingDiscountApproval,receiptSettings,buildReceiptHtml,waBillEnabled,qrFeeSettings,reloadPosTenantSettings,changeAmt,operatorCanSellBillOnly,taxRate,discount,discountType,partialPayAmount]);
+  },[items,checkoutLoading,activePayment,numpad,totalAmt,products,customer,discountAmount,couponCode,loyaltyPointsToRedeem,payState,clearCart,cartNotes,activeHeldBillId,helperEmployeeId,giftVoucherCode,chequeNumber,cardLast4,payBankAccountId,payQrCodeId,bankAccounts,soundAlerts,loadHeldBills,applySoldStockLocally,loadTodayStats,refreshPrinterStatus,pendingDiscountApproval,receiptSettings,buildReceiptHtml,waBillEnabled,qrFeeSettings,reloadPosTenantSettings,changeAmt,operatorCanSellBillOnly,taxRate,discount,discountType,partialPayAmount,posTenantSettings.discountPolicy]);
 
   /** Quick Pay reload: post as its own cash sale immediately — current cart is untouched. */
   const recordQuickReloadSale = React.useCallback(async (item: CartItem): Promise<boolean> => {
@@ -2557,6 +2706,49 @@ ${receiptSoftwareCreditHtml()}
       return false;
     }
   }, [customer, soundAlerts, receiptSettings, buildReceiptHtml, loadTodayStats]);
+
+  // No-sale: open the drawer without a sale. The server checks the shift and records who, when and why;
+  // the slip goes to the receipt printer, whose driver kicks the drawer as it does for a cash sale.
+  const noSaleBusyRef = React.useRef(false);
+  const openDrawerNoSale = React.useCallback(async () => {
+    if (noSaleBusyRef.current) return;
+    const raw = window.prompt("No sale: why are you opening the cash drawer? (e.g. change for a customer)");
+    if (raw === null) return;
+    const reason = raw.replace(/\s+/g, " ").trim();
+    if (reason.length < 3) { toast.error("Give a reason (at least 3 characters)"); return; }
+    noSaleBusyRef.current = true;
+    try {
+      const r = await api.post<{ at: string; countThisShift: number }>("/pos/no-sale", { reason: reason.slice(0, 200) });
+      const s = receiptSettings;
+      const pw = s.paperWidth === "58mm" ? "58mm" : "80mm";
+      const at = new Date(r.data?.at ?? Date.now());
+      const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+      const css = receiptThemeStyleBlock({ paperWidth: pw, fontSize: s.fontSize, theme: "light" });
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>No sale</title><style>${css}</style></head><body>
+<div class="hdr"><div class="shop">${esc(s.shopName || APP_NAME)}</div></div>
+<div class="badge warn">*** NO SALE ***</div>
+<div class="meta">
+  <div class="row"><span>Date</span><span>${at.toLocaleDateString()} ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
+  <div class="row"><span>Cashier</span><span>${esc(activeCashier?.name ?? user?.name ?? "Cashier")}</span></div>
+  <div class="row"><span>This shift</span><span>#${r.data?.countThisShift ?? 1}</span></div>
+</div>
+<hr class="d"/>
+<div class="foot">Reason: ${esc(reason)}</div>
+</body></html>`;
+      try {
+        await executeReceiptPrint({ html, printType: "TEST", invoiceNumber: "NO-SALE", settings: s, title: "No sale" });
+        void refreshPrinterStatus();
+      } catch (e) {
+        toast.error(`No sale recorded, but the slip did not print: ${(e as Error).message ?? "print failed"}`);
+        return;
+      }
+      toast.success("No sale recorded - drawer opened");
+    } catch (e) {
+      toast.error((e as Error).message ?? "Could not record the no sale");
+    } finally {
+      noSaleBusyRef.current = false;
+    }
+  }, [receiptSettings, activeCashier?.name, user?.name, refreshPrinterStatus]);
 
   const handleThermalPrint = React.useCallback(async () => {
     if (!items.length) { toast.error("Cart is empty"); return; }
@@ -3048,6 +3240,7 @@ ${rows}
     focusCheckoutCoupon,
     focusCheckoutPartialPay,
     setQuickCash,
+    quickCashAmounts,
     payStateAllowPartial: payState.allowPartial,
     payStateSplitMode: payState.splitMode,
     openCartCustomer: openCartCustomerDropdown,
@@ -3074,7 +3267,7 @@ ${rows}
     handleNumpad, handleCheckout, handleHoldBill, handleRestoreHeldBill, handleDeleteHeldBill,
     handleSplitBill, handleThermalPrint, handleDayEnd, loadProducts, clearCart, setCustomer,
     updateQuantity, removeItem, adjustSelectedQty, removeSelectedCartItem, openQtyEditForSelected, closeQtyPopup, applyCustomer,
-    toggleCheckoutPartial, toggleCheckoutSplit, focusCheckoutCoupon, focusCheckoutPartialPay, setQuickCash,
+    toggleCheckoutPartial, toggleCheckoutSplit, focusCheckoutCoupon, focusCheckoutPartialPay, setQuickCash, quickCashAmounts,
     openCartCustomerDropdown, openCashClose, closeCashClose, closeTransferFunds, setExactCashTender, focusCheckoutGiftOrCheque,
     openReloadPopup, openQuickProductPopup, openDemoProductPopup, openRegisterCustomer, closeRegisterCustomer, payState.allowPartial, payState.splitMode,
   ]);
@@ -3402,7 +3595,7 @@ ${rows}
                         type="button"
                         disabled={creditPayBusy || !(Number(creditPayAmount) > 0)}
                         className="w-full h-8 rounded-lg text-[10px] font-bold text-white disabled:opacity-40"
-                        style={{background:"linear-gradient(135deg,var(--pos-success),var(--pos-success-2))"}}
+                        style={{background:"var(--pos-success-grad)"}}
                         onClick={() => void payCustomerOutstanding(previewCustomerId, insightCustomer?.name ?? "Customer")}
                       >
                         {creditPayBusy ? "Paying…" : "Receive payment"}
@@ -3626,6 +3819,12 @@ ${rows}
                       {reprintingId===o.id ? <Loader2 className="inline h-3 w-3 animate-spin"/> : <Printer className="inline h-3 w-3 mr-0.5 -mt-0.5"/>}
                       Reprint
                     </button>
+                    {adminBypass && (o.status==="COMPLETED" || o.status==="PARTIALLY_REFUNDED") && (
+                      <button type="button" onClick={() => void voidSale(o.id, o.invoiceNumber)} disabled={voidingId===o.id} className="text-[10px] font-bold px-2 py-1 rounded-lg text-white whitespace-nowrap disabled:opacity-50" style={{background:"rgba(239,68,68,0.8)"}}>
+                        {voidingId===o.id ? <Loader2 className="inline h-3 w-3 animate-spin"/> : <XCircle className="inline h-3 w-3 mr-0.5 -mt-0.5"/>}
+                        Void
+                      </button>
+                    )}
                     {hasShopModule(profile,"warranty") && o.status==="COMPLETED" && (
                       <button type="button" onClick={()=>{setWarrantySaleId(o.id);setActiveNav("warranty");}} className="text-[10px] font-bold px-2 py-1 rounded-lg text-white whitespace-nowrap" style={{background:"rgba(16,185,129,0.7)"}}>
                         <Wrench className="inline h-3 w-3 mr-0.5 -mt-0.5"/>Claim
@@ -4025,7 +4224,7 @@ ${rows}
                   <p className="text-2xl font-bold text-white mt-0.5">LKR {formatNumber(exchangeDue>0?exchangeDue:netRefund)}</p>
                   {returnType==="EXCHANGE"&&<p className="text-[10px] mt-1" style={{color:"var(--pos-muted)"}}>Returned LKR {formatNumber(refundTotal)} - Exchange LKR {formatNumber(exchangeTotal)}</p>}
                 </div>
-                <button onClick={submitReturn} disabled={returnSubmitting} className="flex items-center gap-2 px-5 h-11 rounded-xl text-sm font-bold text-white transition-all hover:opacity-90 disabled:opacity-50" style={{background:"linear-gradient(135deg,var(--pos-success),var(--pos-success-2))"}}>{returnSubmitting?<Loader2 className="h-4 w-4 animate-spin"/>:<Check className="h-4 w-4"/>}Confirm {returnType==="EXCHANGE"?"Exchange":"Return"}</button>
+                <button onClick={submitReturn} disabled={returnSubmitting} className="flex items-center gap-2 px-5 h-11 rounded-xl text-sm font-bold text-white transition-all hover:opacity-90 disabled:opacity-50" style={{background:"var(--pos-success-grad)"}}>{returnSubmitting?<Loader2 className="h-4 w-4 animate-spin"/>:<Check className="h-4 w-4"/>}Confirm {returnType==="EXCHANGE"?"Exchange":"Return"}</button>
               </div>
             </div>
           )}
@@ -4588,6 +4787,7 @@ ${rows}
         data-pos-layout={posLayout}
         style={{
           ...posUiCssVars(posUiMode, posColors),
+          ...(posLayout === "express" ? posExpressCssVars(posUiMode, posColors) : {}),
           ...posProductCardSizeVars(productCardSize),
           background: "var(--pos-bg)",
           color: "var(--pos-text)",
@@ -4655,6 +4855,8 @@ ${rows}
             }}
           />
         )}
+
+        {showPriceCheck && <PosPriceCheckModal onClose={() => setShowPriceCheck(false)} />}
 
         {showCashIn && (
           <PosCashInModal
@@ -4964,7 +5166,13 @@ ${rows}
                 ))}
               </div>
             </div>
-            <button onClick={lockCashier} className="flex items-center gap-2 mx-2 mb-2 px-3 py-2 rounded-xl text-xs font-medium transition-all hover:bg-white/10" style={{background:isPosLight?"var(--pos-input)":"rgba(255,255,255,0.05)",color:"var(--pos-muted)"}}>
+            <button onClick={() => setShowPriceCheck(true)} className="flex items-center gap-2 mx-2 mb-1 px-3 py-2 rounded-xl text-xs font-medium transition-all hover:bg-white/10" style={{background:isPosLight?"var(--pos-input)":"rgba(255,255,255,0.05)",color:"var(--pos-muted)"}}>
+              <Scan className="h-3.5 w-3.5"/>Price check
+            </button>
+            <button onClick={() => { void openDrawerNoSale(); }} className="flex items-center gap-2 mx-2 mb-1 px-3 py-2 rounded-xl text-xs font-medium transition-all hover:bg-white/10" style={{background:isPosLight?"var(--pos-input)":"rgba(255,255,255,0.05)",color:"var(--pos-muted)"}}>
+              <Banknote className="h-3.5 w-3.5"/>No sale (open drawer)
+            </button>
+            <button onClick={() => { void lockCashier(); }} className="flex items-center gap-2 mx-2 mb-2 px-3 py-2 rounded-xl text-xs font-medium transition-all hover:bg-white/10" style={{background:isPosLight?"var(--pos-input)":"rgba(255,255,255,0.05)",color:"var(--pos-muted)"}}>
               <Lock className="h-3.5 w-3.5"/>Lock Screen<span className="ml-auto text-[10px] opacity-50 font-mono">F12</span>
             </button>
           </div>
@@ -5116,7 +5324,7 @@ ${rows}
                 className={cn(
                   "pos-checkout w-full max-h-[96vh] overflow-hidden rounded-2xl shadow-2xl flex flex-col",
                   posLayoutUi.checkoutWide ? "max-w-[min(96vw,1200px)]" : "max-w-5xl",
-                  posLayout !== "classic" && "pos-checkout-retail",
+                  posLayout !== "classic" && posLayout !== "express" && "pos-checkout-retail",
                 )}
                 data-pos-layout={posLayout}
                 style={{background:"var(--pos-panel)", boxShadow: "0 25px 50px rgba(0,0,0,0.35)"}}
@@ -5559,14 +5767,14 @@ ${rows}
                       </div>
                     )}
                     <div className="pos-checkout-keypad grid gap-1.5 flex-1 content-start" style={{ gridTemplateColumns: "1fr 1fr 1fr 1fr" }}>
-                      {[["7","8","9","500"],["4","5","6","1000"],["1","2","3","2000"],["0",".","DEL","5000"]].map((row,ri)=>row.map((k,ki)=>{
-                        const isQuick = ki === 3;
+                      {CASH_KEYPAD_ROWS.map((row,ri)=>row.map((k,ki)=>{
+                        const isQuick = k.startsWith("Q");
                         const isDel = k === "DEL";
                         return (
                           <button
                             key={`${ri}-${ki}`}
                             type="button"
-                            onClick={() => isQuick ? setQuickCash(parseInt(k, 10)) : handleNumpad(k)}
+                            onClick={() => isQuick ? setQuickCash(quickCashAmounts[Number(k.slice(1))] ?? 0) : handleNumpad(k)}
                             className={cn(
                               "pos-checkout-key h-11 rounded-lg text-sm font-bold transition-all active:scale-[0.98] flex items-center justify-center",
                               isDel && "pos-checkout-key-del",
@@ -5581,7 +5789,7 @@ ${rows}
                               color: isDel && !isPosLight ? "#f87171" : "#ffffff",
                             }}
                           >
-                            {isDel ? <Delete className="h-4 w-4" strokeWidth={2.25}/> : k}
+                            {isDel ? <Delete className="h-4 w-4" strokeWidth={2.25} /> : isQuick ? <QuickCashLabel index={Number(k.slice(1))} amount={quickCashAmounts[Number(k.slice(1))] ?? 0} /> : k}
                           </button>
                         );
                       }))}
@@ -5640,14 +5848,14 @@ ${rows}
                       style={{ background: "rgba(16,185,129,0.12)", color: "var(--pos-success-soft)", border: "1px solid var(--pos-border)" }}
                     />
                     <div className="pos-checkout-keypad grid gap-1.5" style={{ gridTemplateColumns: "1fr 1fr 1fr 1fr" }}>
-                      {[["7","8","9","500"],["4","5","6","1000"],["1","2","3","2000"],["0",".","DEL","5000"]].map((row, ri) => row.map((k, ki) => {
-                        const isQuick = ki === 3;
+                      {CASH_KEYPAD_ROWS.map((row, ri) => row.map((k, ki) => {
+                        const isQuick = k.startsWith("Q");
                         const isDel = k === "DEL";
                         return (
                           <button
                             key={`cr-${ri}-${ki}`}
                             type="button"
-                            onClick={() => isQuick ? setQuickCash(parseInt(k, 10)) : handleNumpad(k)}
+                            onClick={() => isQuick ? setQuickCash(quickCashAmounts[Number(k.slice(1))] ?? 0) : handleNumpad(k)}
                             className={cn(
                               "pos-checkout-key h-10 rounded-lg text-sm font-bold transition-all active:scale-[0.98] flex items-center justify-center",
                               isDel && "pos-checkout-key-del",
@@ -5662,7 +5870,7 @@ ${rows}
                               color: isDel && !isPosLight ? "#f87171" : "#ffffff",
                             }}
                           >
-                            {isDel ? <Delete className="h-4 w-4" strokeWidth={2.25} /> : k}
+                            {isDel ? <Delete className="h-4 w-4" strokeWidth={2.25} /> : isQuick ? <QuickCashLabel index={Number(k.slice(1))} amount={quickCashAmounts[Number(k.slice(1))] ?? 0} /> : k}
                           </button>
                         );
                       }))}
@@ -5711,7 +5919,7 @@ ${rows}
                   }} title="Print (F10)"><Printer className="h-5 w-5" style={{color: "#ffffff"}} strokeWidth={2.25}/></button>
                 </div>
                 <p className="px-4 pb-3 text-[10px] text-center shrink-0" style={{ color: "var(--pos-muted)" }}>
-                  ← → / Tab method · 1–5 pick · / coupon · L partial · Shift+S split · Ctrl+1–4 quick cash · F9 confirm · Esc close
+                  ← → / Tab method · 1–5 pick · / coupon · L partial · Shift+S split · Ctrl+1 exact · Ctrl+2–4 notes · F9 confirm · Esc close
                 </p>
                 </div>
               </div>
@@ -6071,7 +6279,7 @@ ${rows}
                     type="button"
                     onClick={() => { setShowDayEnd(false); setShowCashClose(true); }}
                     className="w-full h-10 rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2"
-                    style={{ background: "linear-gradient(135deg,var(--pos-success),var(--pos-success-2))" }}
+                    style={{ background: "var(--pos-success-grad)" }}
                   >
                     <Banknote className="h-4 w-4" /> Count & Close Shift
                   </button>

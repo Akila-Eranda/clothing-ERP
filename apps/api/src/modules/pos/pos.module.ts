@@ -1,3 +1,5 @@
+import { UseInterceptors } from '@nestjs/common';
+import { BlindCashCountInterceptor } from '@/common/interceptors/blind-cash-count.interceptor';
 import { Throttle } from '@nestjs/throttler';
 import { escapeLike, normalizeSearch, textSearch } from '@/shared/search.helper';
 import { Module } from '@nestjs/common';
@@ -6,8 +8,9 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Injectable, NotFoundException, BadRequestException, ConflictException, ForbiddenException, HttpException, Logger } from '@nestjs/common';
+import { revokePosUnlockToken } from '@/shared/security/pos-unlock-revocation.store';
 import { PinLockoutService } from '@/shared/security/pin-lockout.service';
-import { IsString, IsOptional, IsNumber, IsEnum, IsArray, IsInt, Min, ValidateNested, IsBoolean, IsObject, IsDateString, Matches, MaxLength, ArrayMaxSize, ArrayMinSize } from 'class-validator';
+import { IsString, IsOptional, IsNumber, IsEnum, IsArray, IsInt, Min, ValidateNested, IsBoolean, IsObject, IsDateString, Matches, MaxLength, ArrayMaxSize, ArrayMinSize, IsIn } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -55,6 +58,8 @@ import {
   ScaleBarcodeMode,
 } from './pos-scale-barcode.helper';
 import { billDiscountRejection } from './pos-bill-discount.helper';
+import { DISCOUNT_REASON_MAX, manualDiscountRejection, resolveDiscountPolicy } from './pos-discount-policy.helper';
+import { NO_SALE_REASON_MAX, normalizeNoSaleReason, normalizeSignOutReason, POS_SIGN_OUT_REASONS, posSessionAudit } from './pos-session.helper';
 import { heldBillScopeWhere, holdBillDataRejection } from './pos-hold.helper';
 import { assertShopModule } from '@/shared/shop-module.helper';
 import { paymentLineReferences, preparePaymentLines } from './pos-payment-lines.helper';
@@ -181,6 +186,9 @@ export class CreateSaleDto {
   @ApiProperty({ type: [SaleItemDto] }) @IsArray() @ArrayMinSize(1, { message: 'A sale needs at least one item' }) @ValidateNested({ each: true }) @Type(() => SaleItemDto) items: SaleItemDto[];
   @ApiProperty({ type: [SalePaymentDto] }) @IsArray() @ValidateNested({ each: true }) @Type(() => SalePaymentDto) payments: SalePaymentDto[];
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) discountAmount?: number;
+  /** Why a manual (line or bill) discount was given. Required when the shop's discount policy says so. */
+  @ApiPropertyOptional({ description: 'Reason for a manual discount' })
+  @IsOptional() @IsString() @MaxLength(DISCOUNT_REASON_MAX) @NoCardNumber() discountReason?: string;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) loyaltyPointsToRedeem?: number;
   @ApiPropertyOptional() @IsOptional() @IsString() couponCode?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() notes?: string;
@@ -220,6 +228,16 @@ export class SetPosPinDto {
 
 export class UnlockPosPinDto {
   @ApiProperty({ example: '1234' }) @IsString() pin: string;
+}
+
+export class NoSaleDto {
+  @ApiProperty({ description: 'Why the drawer is opened without a sale (3-200 characters)' })
+  @IsString() @MaxLength(NO_SALE_REASON_MAX) reason: string;
+}
+
+export class LockPosPinDto {
+  @ApiPropertyOptional({ enum: POS_SIGN_OUT_REASONS, description: 'Why the till was locked (default switch)' })
+  @IsOptional() @IsIn([...POS_SIGN_OUT_REASONS]) reason?: string;
 }
 
 export class HoldBillDto {
@@ -576,6 +594,33 @@ export class PosService {
     });
     if (discountRejection) throw new BadRequestException(discountRejection);
 
+    // Manual discount limit per role (shop setting pos.discountPolicy; off by default = owner decision).
+    const discountReason = dto.discountReason?.trim() || null;
+    if (hasManualDiscount) {
+      const policy = resolveDiscountPolicy(
+        (await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } }))?.settings,
+      );
+      if (policy.enabled) {
+        const actorRoles = (
+          await this.prisma.userRole.findMany({
+            where: { userId: cashierId, user: { tenantId } },
+            select: { role: { select: { type: true } } },
+          })
+        ).map((row) => row.role.type as string);
+        const policyRejection = manualDiscountRejection(
+          {
+            grossAmount: round2(priced.subtotal + priced.lineDiscountTotal),
+            lineDiscountTotal: priced.lineDiscountTotal,
+            billDiscount: priced.manualDiscount,
+            roles: actorRoles,
+            reason: discountReason,
+          },
+          policy,
+        );
+        if (policyRejection) throw new ForbiddenException(policyRejection);
+      }
+    }
+
     const subtotal = priced.subtotal;
     const taxAmount = priced.taxAmount;
     const couponDiscount = priced.couponDiscount;
@@ -928,6 +973,7 @@ export class PosService {
           metadata: {
             tierDiscount,
             ...(manualDiscountApprovedBy ? { manualDiscountApprovedBy } : {}),
+            ...(hasManualDiscount && discountReason ? { discountReason } : {}),
             paymentSummary: buildPaymentsSummary(paymentMethods),
             partialBalance: isPartial ? amountDue - totalPaid : 0,
             helperCommission,
@@ -3216,7 +3262,122 @@ export class PosService {
     return { ok: true, hasPin: false };
   }
 
-  async unlockWithPosPin(tenantId: string, branchId: string, pin: string, _counterId?: string | null, terminalUserId?: string) {
+  /**
+   * Price / stock check (standard POS "price look-up"): selling price, MRP and available stock per active
+   * branch for one barcode or SKU, without touching the cart. Never returns cost.
+   */
+  async priceCheck(tenantId: string, branchId: string, rawCode: string) {
+    const code = (rawCode ?? '').trim();
+    if (!code || code.length > 64) throw new BadRequestException('Scan or type a barcode / SKU');
+    const variants = await this.prisma.productVariant.findMany({
+      where: { product: { tenantId }, OR: [{ barcode: code }, { sku: code }] },
+      select: {
+        id: true, sku: true, barcode: true, name: true, sellingPrice: true, mrp: true, isActive: true,
+        product: { select: { name: true, unit: true } },
+      },
+      take: 5,
+    });
+    if (!variants.length) throw new NotFoundException(`No product found for ${code}`);
+    const [stock, branches] = await Promise.all([
+      this.prisma.inventory.groupBy({
+        by: ['variantId', 'branchId'],
+        where: { tenantId, variantId: { in: variants.map((v) => v.id) } },
+        _sum: { quantity: true, reservedQty: true },
+      }),
+      this.prisma.branch.findMany({ where: { tenantId, isActive: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+    ]);
+    return {
+      code,
+      items: variants.map((v) => ({
+        variantId: v.id,
+        productName: v.product.name,
+        variantName: v.name,
+        sku: v.sku,
+        barcode: v.barcode,
+        unit: v.product.unit,
+        sellingPrice: v.sellingPrice,
+        mrp: v.mrp,
+        isActive: v.isActive,
+        branches: branches.map((b) => {
+          const row = stock.find((r) => r.variantId === v.id && r.branchId === b.id);
+          const onHand = round2(row?._sum.quantity ?? 0);
+          return {
+            branchId: b.id,
+            branchName: b.name,
+            isCurrent: b.id === branchId,
+            onHand,
+            available: round2(onHand - (row?._sum.reservedQty ?? 0)),
+          };
+        }),
+      })),
+    };
+  }
+
+  /** Audit row for a receipt reprint. The sale must belong to the tenant. */
+  async recordReprint(tenantId: string, userId: string, saleId: string) {
+    const sale = await this.prisma.sale.findFirst({ where: { id: saleId, tenantId }, select: { id: true, invoiceNumber: true } });
+    if (!sale) throw new NotFoundException('Sale not found');
+    const reprints = await this.prisma.auditLog.count({ where: { tenantId, action: 'RECEIPT_REPRINT', resourceId: saleId } });
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId, userId, action: 'RECEIPT_REPRINT', resource: 'sale', resourceId: saleId,
+        newData: { invoiceNumber: sale.invoiceNumber, copyNumber: reprints + 1 },
+      },
+    });
+    return { recorded: true, copyNumber: reprints + 1 };
+  }
+
+  /**
+   * No-sale: the drawer is opened without a sale (change, cash check). Only from the cashier's own open
+   * shift, always with a reason, always audited (NO_SALE, numbered per shift) so managers can see how often each cashier does it.
+   */
+  async recordNoSale(tenantId: string, branchId: string, cashierId: string, terminalUserId: string, rawReason: unknown, counterId?: string) {
+    const reason = normalizeNoSaleReason(rawReason);
+    if (!reason) throw new BadRequestException('Give a reason (at least 3 characters) for opening the drawer.');
+    if (!branchId) throw new BadRequestException('Select a branch first.');
+    const register = await findOpenRegister(this.prisma, tenantId, branchId, cashierId);
+    if (!register) throw new BadRequestException('Open your shift before opening the cash drawer.');
+    const thisShift = await this.prisma.auditLog.count({
+      where: { tenantId, action: 'NO_SALE', resourceId: register.id },
+    });
+    const at = new Date();
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId, userId: cashierId, action: 'NO_SALE', resource: 'cash_register', resourceId: register.id,
+        newData: { reason, branchId, counterId: counterId ?? null, terminalUserId, countThisShift: thisShift + 1 },
+      },
+    });
+    return { recorded: true, at: at.toISOString(), countThisShift: thisShift + 1 };
+  }
+
+  /** Records a till sign-in / sign-out. Never blocks the till: a failed audit write is logged. */
+  private async recordPosSession(data: ReturnType<typeof posSessionAudit>) {
+    try {
+      await this.prisma.auditLog.create({ data });
+    } catch (e) {
+      this.logger.warn(`POS session audit failed (${data.action}): ${(e as Error).message}`);
+    }
+  }
+
+  /** Till sign-out (switch cashier, idle lock, POS closed): recorded for the cashier who was signed in. */
+  async signOutPosCashier(
+    tenantId: string,
+    branchId: string,
+    terminalUserId: string,
+    unlockToken: string | undefined,
+    reason: unknown,
+    counterId?: string,
+  ) {
+    const cashierId = resolveActingCashierId(tenantId, terminalUserId, unlockToken, branchId || undefined);
+    // Refuse this token from now on, also if it was copied off the terminal before the lock.
+    await revokePosUnlockToken(unlockToken);
+    await this.recordPosSession(posSessionAudit({
+      tenantId, cashierId, action: 'POS_SIGN_OUT', branchId, terminalUserId, counterId, reason: normalizeSignOutReason(reason),
+    }));
+    return { signedOut: true, cashierId };
+  }
+
+  async unlockWithPosPin(tenantId: string, branchId: string, pin: string, counterId?: string | null, terminalUserId?: string) {
     assertValidPosPin(pin);
     // Brute-force limit per terminal login: without it every PIN (incl. a manager's) could be found in
     // ~17 minutes, and a PIN-switched manager authorises cash actions.
@@ -3261,6 +3422,9 @@ export class PosService {
     const sharedRegister = ownRegister?.status === CashRegisterStatus.OPEN ? ownRegister : null;
 
     const unlockToken = signPosUnlockToken(tenantId, matched.id, resolvedBranchId, terminalUserId);
+    await this.recordPosSession(posSessionAudit({
+      tenantId, cashierId: matched.id, action: 'POS_SIGN_IN', branchId: resolvedBranchId, terminalUserId, counterId,
+    }));
     const name = `${matched.firstName} ${matched.lastName}`.trim();
     return {
       unlockToken,
@@ -3351,6 +3515,18 @@ export class PosController {
     });
   }
 
+  @Post('sales/:id/reprint')
+  @RequireAnyPermissions('sales:read', 'sales:create')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @ApiOperation({ summary: 'Record a receipt reprint (audit: who reprinted which bill, when)' })
+  recordReprint(
+    @CurrentUser() user: IAuthUser,
+    @Param('id') id: string,
+    @Headers('x-pos-cashier-token') unlockToken?: string,
+  ) {
+    return this.posService.recordReprint(user.tenantId, this.actingCashier(user, unlockToken), id);
+  }
+
   @Post('hold')
   @RequirePermissions('sales:create')
   @ApiOperation({ summary: 'Hold a bill for later' })
@@ -3399,6 +3575,7 @@ export class PosController {
 
   @Get('summary')
   @RequirePermissions('sales:read')
+  @UseInterceptors(BlindCashCountInterceptor)
   @ApiOperation({ summary: 'Get daily sales summary (cashiers: own sales only)' })
   getDailySummary(
     @CurrentUser() user: IAuthUser,
@@ -3437,6 +3614,7 @@ export class PosController {
 
   @Post('day-end')
   @RequirePermissions('sales:read')
+  @UseInterceptors(BlindCashCountInterceptor)
   @ApiOperation({ summary: 'Close day session and get end-of-day summary' })
   closeDaySession(
     @CurrentUser() user: IAuthUser,
@@ -3461,6 +3639,13 @@ export class PosController {
     @Query('supplierId') supplierId?: string,
   ) {
     return this.posService.lookupBarcode(user.tenantId, user.branchId ?? '', code, supplierId);
+  }
+
+  @Get('price-check/:code')
+  @RequireAnyPermissions('products:read', 'sales:create')
+  @ApiOperation({ summary: 'Price and stock check by barcode / SKU without adding to the cart (all branches)' })
+  priceCheck(@CurrentUser() user: IAuthUser, @Param('code') code: string) {
+    return this.posService.priceCheck(user.tenantId, user.branchId ?? '', code);
   }
 
   @Post('returns')
@@ -3511,6 +3696,7 @@ export class PosController {
 
   @Get('shift-summary')
   @RequirePermissions('sales:read')
+  @UseInterceptors(BlindCashCountInterceptor)
   @ApiOperation({ summary: 'Cashier shift / current sales summary' })
   shiftSummary(
     @CurrentUser() user: IAuthUser,
@@ -3562,6 +3748,34 @@ export class PosController {
       dto.pin,
       counterId || undefined,
       user.id,
+    );
+  }
+
+  @Post('pin/lock')
+  @RequirePermissions('sales:create')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @ApiOperation({ summary: 'Sign the PIN cashier out of the till (switch, idle lock or POS closed) — audit record' })
+  lockPosPin(
+    @CurrentUser() user: IAuthUser,
+    @Body() dto: LockPosPinDto,
+    @Headers('x-pos-cashier-token') unlockToken?: string,
+    @Headers('x-pos-counter-id') counterId?: string,
+  ) {
+    return this.posService.signOutPosCashier(user.tenantId, user.branchId ?? '', user.id, unlockToken, dto.reason, counterId || undefined);
+  }
+
+  @Post('no-sale')
+  @RequirePermissions('sales:create')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({ summary: 'No-sale: open the cash drawer without a sale, with a reason (audit NO_SALE)' })
+  noSale(
+    @CurrentUser() user: IAuthUser,
+    @Body() dto: NoSaleDto,
+    @Headers('x-pos-cashier-token') unlockToken?: string,
+    @Headers('x-pos-counter-id') counterId?: string,
+  ) {
+    return this.posService.recordNoSale(
+      user.tenantId, user.branchId ?? '', this.actingCashier(user, unlockToken), user.id, dto.reason, counterId || undefined,
     );
   }
 

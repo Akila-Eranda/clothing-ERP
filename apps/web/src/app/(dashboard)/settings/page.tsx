@@ -10,7 +10,7 @@ import {
   Printer, Image, Server, FileText, Upload, MessageCircle, Smartphone,
 } from "lucide-react";
 import { type ReceiptSettings, RECEIPT_DEFAULTS, notifyReceiptSettingsUpdated, setLocalPosTheme } from "@/lib/use-receipt-settings";
-import { POS_LAYOUT_OPTIONS, type PosLayoutId } from "@/lib/pos-layouts";
+import { POS_LAYOUT_DEFAULT, POS_LAYOUT_OPTIONS, type PosLayoutId } from "@/lib/pos-layouts";
 import { POS_LAYOUT_BRAIN } from "@/lib/pos-layout-contract";
 import { notifyPosTenantSettingsUpdated } from "@/lib/use-pos-tenant-settings";
 import { RECEIPT_SOFTWARE_CREDIT, receiptMoney, receiptThemeColors } from "@/lib/receipt-theme";
@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { PosControlsSettings } from "@/components/settings/pos-controls-settings";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -428,7 +429,7 @@ export default function SettingsPage() {
     roundOff: true,
     loyalty: true,
     saveChangeToWalletEnabled: false,
-    posLayout: "classic" as PosLayoutId,
+    posLayout: POS_LAYOUT_DEFAULT as PosLayoutId,
   });
   const [posSaving, setPosSaving] = React.useState(false);
   const [maxFloatInput, setMaxFloatInput] = React.useState("");
@@ -481,7 +482,7 @@ export default function SettingsPage() {
         roundOff: r.data?.roundOff !== false,
         loyalty: r.data?.loyalty !== false,
         saveChangeToWalletEnabled: r.data?.saveChangeToWalletEnabled === true,
-        posLayout: (r.data?.posLayout as PosLayoutId) || "classic",
+        posLayout: (r.data?.posLayout as PosLayoutId) || POS_LAYOUT_DEFAULT,
       });
     }).catch(() => { /* optional */ });
 
@@ -721,7 +722,7 @@ export default function SettingsPage() {
                 <select
                   id="pos-layout"
                   disabled={posSaving}
-                  value={posForm.posLayout || "classic"}
+                  value={posForm.posLayout || POS_LAYOUT_DEFAULT}
                   onChange={(e) => {
                     const posLayout = e.target.value as PosLayoutId;
                     const next = { ...posForm, posLayout };
@@ -825,6 +826,7 @@ export default function SettingsPage() {
                   </Button>
                 </div>
               </div>
+              <PosControlsSettings />
               <div className="space-y-2 rounded-xl border border-border/60 p-4">
                 <p className="text-sm font-medium">Label scale barcode</p>
                 <p className="text-xs text-muted-foreground">

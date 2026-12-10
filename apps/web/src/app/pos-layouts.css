@@ -116,3 +116,63 @@
   background: var(--pos-input);
   color: var(--pos-text-soft);
 }
+
+/* ── Express: flat, neutral, fast checkout (tokens: posExpressCssVars) ──
+ * Plain retail look: small radii, no shadows, blur, gradients or press animations; tabular figures so
+ * prices line up; the bill and pay keys stay large. */
+.pos-shell.pos-layout-express {
+  font-feature-settings: "tnum" 1, "cv11" 1;
+  letter-spacing: 0;
+}
+.pos-shell.pos-layout-express .rounded-xl,
+.pos-shell.pos-layout-express .rounded-lg {
+  border-radius: 6px;
+}
+.pos-shell.pos-layout-express .rounded-2xl,
+.pos-shell.pos-layout-express .rounded-3xl {
+  border-radius: 8px;
+}
+.pos-shell.pos-layout-express .shadow,
+.pos-shell.pos-layout-express .shadow-sm,
+.pos-shell.pos-layout-express .shadow-md,
+.pos-shell.pos-layout-express .shadow-lg,
+.pos-shell.pos-layout-express .shadow-xl,
+.pos-shell.pos-layout-express .shadow-2xl {
+  box-shadow: none;
+}
+.pos-shell.pos-layout-express [style*="blur("] {
+  backdrop-filter: none !important;
+}
+.pos-shell.pos-layout-express [class*="active:scale"]:active {
+  transform: none;
+}
+.pos-shell.pos-layout-express .tracking-\[0\.16em\],
+.pos-shell.pos-layout-express .tracking-\[0\.35em\] {
+  letter-spacing: 0.04em;
+}
+/* Product cards: a border, no lift */
+.pos-shell.pos-layout-express .pos-product-card {
+  border-radius: 6px;
+  box-shadow: none;
+  transform: none !important;
+}
+.pos-shell.pos-layout-express .pos-product-card:hover {
+  border-color: var(--pos-accent);
+}
+/* Checkout keys: flat, firm borders, larger figures */
+.pos-shell.pos-layout-express .pos-checkout .pos-checkout-key {
+  border-radius: 4px;
+  font-size: 1rem;
+  border: 1px solid var(--pos-border);
+}
+.pos-shell.pos-layout-express .pos-checkout .pos-checkout-key-quick {
+  background: var(--pos-elevated) !important;
+  color: var(--pos-text) !important;
+  border-color: var(--pos-border-strong);
+}
+.pos-shell.pos-layout-express .pos-checkout .pos-checkout-method-btn {
+  border-radius: 4px;
+}
+.pos-shell.pos-layout-express .pos-checkout .pos-checkout-change-bar {
+  border-radius: 4px;
+}

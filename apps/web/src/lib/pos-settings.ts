@@ -206,4 +206,10 @@ export type PosTenantSettings = {
   qrFeePercent?: number;
   /** How the shop's label scale encodes digits 8-12 of its EAN-13 labels (Settings -> POS). Unset = AUTO. */
   scaleBarcodeMode?: "AUTO" | "PRICE" | "WEIGHT";
+  /** Minutes of inactivity before a PIN till locks for the next cashier (0 = never). Server default 10. */
+  autoLockMinutes?: number;
+  /** Blind cash count: cashiers count the drawer without seeing the expected amount. Server default on. */
+  blindCashCount?: boolean;
+  /** Manual discount limits per role (off by default). */
+  discountPolicy?: { enabled: boolean; cashierMaxPercent: number; managerMaxPercent: number; reasonRequired: boolean };
 };

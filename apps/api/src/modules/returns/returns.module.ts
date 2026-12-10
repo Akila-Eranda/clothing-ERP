@@ -2,7 +2,8 @@ import { Module } from '@nestjs/common';
 import { Controller, Get, Post, Put, Body, Param, Query, Headers } from '@nestjs/common';
 import { resolveActingCashierId } from '@/modules/pos/pos-pin.helper';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
+import { canVoidAcrossBranches, existingVoid, SaleVoidError, SaleVoidRecord, VOID_REASON_MAX, voidReasonError, voidReturnItems, withVoidRecord } from './sale-void.helper';
 import { areSaleLinesFullyReturned, fractionalReturnQuantityRejection, priceReturn, refundApprovalLimit, ReturnPricingError, canChangeReturnStatus } from './returns-pricing.helper';
 import { fractionalQuantityRejection } from '@/modules/pos/pos-quantity.helper';
 import { hasFinancialAuthority } from '@/shared/security/financial-authority';
@@ -77,6 +78,13 @@ export class CreateReturnDto {
   @ApiPropertyOptional({ type: [ExchangePaymentDto] }) @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ExchangePaymentDto) exchangePayments?: ExchangePaymentDto[];
   /** Exchange where the returned goods are worth more: refund the excess (default) or give store credit. */
   @ApiPropertyOptional({ enum: ['REFUND', 'STORE_CREDIT'] }) @IsOptional() @IsIn(['REFUND', 'STORE_CREDIT']) exchangeExcessAs?: 'REFUND' | 'STORE_CREDIT';
+}
+
+export class VoidSaleDto {
+  @ApiProperty({ description: 'Stable key reused when retrying the same void' })
+  @IsString() @Matches(CLIENT_REQUEST_ID_PATTERN, { message: 'clientRequestId must be 8–64 chars of A-Z a-z 0-9 _ -' })
+  clientRequestId: string;
+  @ApiProperty({ description: 'Why the bill is voided (5–300 characters)' }) @IsString() @MaxLength(VOID_REASON_MAX) reason: string;
 }
 
 @Injectable()
@@ -312,6 +320,114 @@ export class ReturnsService {
     });
 
     return ret;
+  }
+
+  /**
+   * Void a completed sale: a full return of everything still unreturned, through the normal return engine
+   * (stock back, refund per original tender, loyalty, accounting), then a void record on the sale and an
+   * audit row. Idempotent on clientRequestId; a sale can be voided once.
+   */
+  async voidSale(
+    tenantId: string,
+    branchId: string,
+    auth: CashAuth,
+    saleId: string,
+    dto: VoidSaleDto,
+    till?: { counterId?: string },
+  ) {
+    const reasonError = voidReasonError(dto.reason);
+    if (reasonError) throw new BadRequestException(reasonError);
+    const reason = dto.reason.trim();
+    const clientRequestId = normalizeClientRequestId(dto.clientRequestId);
+    if (!clientRequestId) throw new BadRequestException('clientRequestId is required for void idempotency');
+
+    const sale = await this.prisma.sale.findFirst({
+      where: { id: saleId, tenantId },
+      select: { id: true, branchId: true, status: true, metadata: true, invoiceNumber: true },
+    });
+    if (!sale) throw new NotFoundException('Sale not found');
+    const roles = auth.user?.roles ?? [];
+    if (sale.branchId !== branchId && !canVoidAcrossBranches(roles)) {
+      throw new ForbiddenException('You can only void bills of your own branch');
+    }
+    const previous = existingVoid(sale.metadata);
+    if (previous) {
+      if (previous.clientRequestId === clientRequestId) return { saleId, invoiceNumber: sale.invoiceNumber, void: previous, replay: true };
+      throw new ConflictException(`This bill was already voided (${previous.returnNumber}).`);
+    }
+
+    // A retried void whose return already went through: finish recording it instead of returning again.
+    const returnRequestId = `void-${clientRequestId}`.slice(0, 64);
+    let ret = await this.prisma.return.findFirst({ where: { tenantId, clientRequestId: returnRequestId } });
+    if (!ret) {
+      if (sale.status !== 'COMPLETED' && sale.status !== 'PARTIALLY_REFUNDED') {
+        throw new BadRequestException('Only completed bills can be voided');
+      }
+      const [saleLines, earlier] = await Promise.all([
+        this.prisma.saleItem.findMany({ where: { saleId }, select: { variantId: true, quantity: true } }),
+        this.prisma.returnItem.findMany({
+          where: { return: { originalSaleId: saleId, tenantId, status: { not: ReturnStatus.REJECTED } } },
+          select: { variantId: true, quantity: true },
+        }),
+      ]);
+      let items: { variantId: string; quantity: number }[];
+      try {
+        items = voidReturnItems(saleLines, earlier);
+      } catch (e) {
+        if (e instanceof SaleVoidError) throw new BadRequestException(e.message);
+        throw e;
+      }
+      ret = await this.create(
+        tenantId,
+        sale.branchId,
+        auth,
+        {
+          clientRequestId: returnRequestId,
+          originalSaleId: saleId,
+          reason: ReturnReason.OTHER,
+          returnType: 'RETURN',
+          notes: `VOID: ${reason}`,
+          restockItems: true,
+          items,
+        } as CreateReturnDto,
+        till,
+      );
+    }
+
+    const actor = await resolveCashActor(this.prisma, { tenantId, branchId, ...auth });
+    const record: SaleVoidRecord = {
+      reason,
+      voidedBy: actor.actorId,
+      voidedAt: new Date().toISOString(),
+      returnId: ret.id,
+      returnNumber: ret.returnNumber,
+      clientRequestId,
+      refundAmount: ret.refundAmount,
+    };
+    await this.prisma.$transaction(async (tx) => {
+      // Lock the sale so two voids cannot both write a record.
+      await tx.$queryRaw`SELECT id FROM sales WHERE id = ${saleId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+      const current = await tx.sale.findFirst({ where: { id: saleId, tenantId }, select: { metadata: true } });
+      const stored = existingVoid(current?.metadata);
+      if (stored && stored.clientRequestId !== clientRequestId) {
+        throw new ConflictException(`This bill was already voided (${stored.returnNumber}).`);
+      }
+      if (stored) return;
+      await tx.sale.update({ where: { id: saleId }, data: { metadata: withVoidRecord(current?.metadata, record) as Prisma.InputJsonValue } });
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          userId: actor.actorId,
+          action: 'SALE_VOID',
+          resource: 'sale',
+          resourceId: saleId,
+          oldData: { status: sale.status, invoiceNumber: sale.invoiceNumber },
+          newData: { ...record, authorizedBy: actor.authorizerId ?? null } as Prisma.InputJsonValue,
+        },
+      });
+    });
+    this.eventEmitter.emit('pos.sale.voided', { saleId, tenantId, returnId: ret.id, userId: actor.actorId });
+    return { saleId, invoiceNumber: sale.invoiceNumber, void: record, replay: false };
   }
 
   /**
@@ -621,6 +737,27 @@ export class ReturnsController {
       user.tenantId,
       user.branchId ?? '',
       { user: { id: user.id, roles: user.roles ?? [] }, unlockToken, approvalToken },
+      dto,
+      { counterId: counterId || undefined },
+    );
+  }
+
+  @Post('sales/:saleId/void')
+  @RequirePermissions('returns:update')
+  @ApiOperation({ summary: 'Void a completed bill: full return with reason, permission and audit record' })
+  voidSale(
+    @CurrentUser() user: IAuthUser,
+    @Param('saleId') saleId: string,
+    @Body() dto: VoidSaleDto,
+    @Headers('x-pos-cashier-token') unlockToken?: string,
+    @Headers('x-pos-counter-id') counterId?: string,
+    @Headers('x-cash-approval-token') approvalToken?: string,
+  ) {
+    return this.returnsService.voidSale(
+      user.tenantId,
+      user.branchId ?? '',
+      { user: { id: user.id, roles: user.roles ?? [] }, unlockToken, approvalToken },
+      saleId,
       dto,
       { counterId: counterId || undefined },
     );

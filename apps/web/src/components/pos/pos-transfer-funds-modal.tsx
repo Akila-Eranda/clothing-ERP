@@ -15,7 +15,8 @@ import { Label } from "@/components/ui/label";
 type OpenShift = {
   id: string;
   openingCash: number;
-  expectedCash: number;
+  /** null during a blind cash count (drawer balances hidden from cashiers; the API still checks the balance). */
+  expectedCash: number | null;
   cashierId: string;
   cashierName?: string;
   counterId?: string | null;
@@ -127,7 +128,7 @@ export function PosTransferFundsModal({ onClose, onTransferred }: PosTransferFun
         toast.error("Select a source till");
         return;
       }
-      if (sourceShift && amt > sourceShift.expectedCash + 0.001) {
+      if (sourceShift && sourceShift.expectedCash !== null && amt > sourceShift.expectedCash + 0.001) {
         toast.error(`Source till only has LKR ${formatNumber(sourceShift.expectedCash)}`);
         return;
       }
@@ -256,12 +257,12 @@ export function PosTransferFundsModal({ onClose, onTransferred }: PosTransferFun
                   >
                     {shifts.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {shiftLabel(s)} · LKR {formatNumber(s.expectedCash)}
+                        {shiftLabel(s)}{s.expectedCash !== null ? ` · LKR ${formatNumber(s.expectedCash)}` : ""}
                         {s.id === activeId ? " (this till)" : ""}
                       </option>
                     ))}
                   </select>
-                  {sourceShift && (
+                  {sourceShift && sourceShift.expectedCash !== null && (
                     <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                       Available in drawer: LKR {formatNumber(sourceShift.expectedCash)}
                     </p>
@@ -286,7 +287,7 @@ export function PosTransferFundsModal({ onClose, onTransferred }: PosTransferFun
                   ) : (
                     destinations.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {shiftLabel(s)} · expected LKR {formatNumber(s.expectedCash)}
+                        {shiftLabel(s)}{s.expectedCash !== null ? ` · expected LKR ${formatNumber(s.expectedCash)}` : ""}
                         {s.id === activeId ? " (this till)" : ""}
                       </option>
                     ))
