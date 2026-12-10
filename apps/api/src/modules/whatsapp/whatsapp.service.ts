@@ -26,6 +26,7 @@ import {
   type WhatsappSessionLock,
 } from './whatsapp-session-lock';
 import type { WhatsappConnectionStatus, WhatsappStatusResponse } from './whatsapp.types';
+import { parseWaVersionSetting } from './whatsapp-version.helper';
 
 type SessionState = {
   status: WhatsappConnectionStatus;
@@ -324,8 +325,16 @@ export class WhatsappService implements OnModuleDestroy, OnApplicationBootstrap 
     }
   }
 
-  /** Prefer live WA Web version — fetchLatestBaileysVersion is often months stale. */
+  /**
+   * WA Web version: pinned by default (see whatsapp-version.helper: newer live versions make every send fail
+   * with `bad-request`). WHATSAPP_WA_VERSION=latest restores the live lookup below.
+   */
   private async resolveWaVersion(baileys: any): Promise<number[]> {
+    const setting = parseWaVersionSetting(this.config.get<string>('WHATSAPP_WA_VERSION'));
+    if (setting.mode === 'pinned') {
+      this.logger.log(`WhatsApp Web version ${setting.version.join('.')} (pinned)`);
+      return setting.version;
+    }
     try {
       if (typeof baileys.fetchLatestWaWebVersion === 'function') {
         const r = await baileys.fetchLatestWaWebVersion();
