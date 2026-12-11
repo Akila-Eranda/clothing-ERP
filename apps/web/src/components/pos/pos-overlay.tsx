@@ -68,6 +68,14 @@ import { PosDemoProductPanel } from "@/components/pos/pos-demo-product-panel";
 import { PosReloadPanel } from "@/components/pos/pos-reload-panel";
 import { PosQuickExpensePanel } from "@/components/pos/pos-quick-expense-panel";
 import { PosNavPopup } from "@/components/pos/pos-nav-popup";
+import { PosHeldBillsModal } from "@/components/pos/pos-held-bills-modal";
+import { PosVoidBillModal } from "@/components/pos/pos-void-bill-modal";
+import { samePhone } from "@/lib/phone-key";
+import { PosCustomersPanel } from "@/components/pos/pos-customers-panel";
+import { PosOrdersPanel } from "@/components/pos/pos-orders-panel";
+import { usePosDialogs } from "@/components/pos/pos-dialogs";
+import { PosVouchersPanel } from "@/components/pos/pos-vouchers-panel";
+import { heldBillTotal, holdLabel } from "@/lib/pos-hold";
 import { PosPromotionsPanel } from "@/components/pos/pos-promotions-panel";
 import { PosSalesReportPanel } from "@/components/pos/pos-sales-report-panel";
 import {
@@ -134,11 +142,11 @@ function mapEntries<K, V>(map: ReadonlyMap<K, V>): [K, V][] {
   return Array.from(map.entries());
 }
 type AddPopupState = { productName: string; selected: ProductItem; variants: ProductItem[] };
-interface CustomerItem { id: string; name: string; phone: string; email?: string; tier?: string; loyaltyPoints: number; walletBalance: number; creditLimit: number; creditBalance: number; }
+interface CustomerItem { id: string; name: string; phone: string; email?: string; tier?: string; loyaltyPoints: number; walletBalance: number; creditLimit: number; creditBalance: number; lastPurchaseAt?: string | null; }
 
 interface ApiCustomerRow {
   id: string; firstName: string; lastName?: string | null; phone: string; email?: string | null;
-  tier?: string; loyaltyPoints?: number; walletBalance?: number; creditLimit?: number; creditBalance?: number;
+  tier?: string; loyaltyPoints?: number; walletBalance?: number; creditLimit?: number; creditBalance?: number; lastPurchaseAt?: string | null;
 }
 
 function extractCustomerRows<T>(payload: unknown): T[] {
@@ -153,6 +161,7 @@ function mapApiCustomer(c: ApiCustomerRow): CustomerItem {
     phone: c.phone,
     email: c.email ?? undefined,
     tier: c.tier?.toLowerCase(),
+    lastPurchaseAt: c.lastPurchaseAt ?? null,
     loyaltyPoints: c.loyaltyPoints ?? 0,
     walletBalance: c.walletBalance ?? 0,
     creditLimit: c.creditLimit ?? 0,
@@ -217,7 +226,7 @@ function PosNewCustomerCreditFields({
       type="button"
       onClick={() => onPayModeChange(mode)}
       data-pos-on-accent=""
-      className={`rounded-xl font-bold transition-all ${compact ? "h-8 px-2.5 text-[10px]" : "h-10 px-3 text-xs"}`}
+      className={`rounded-xl font-bold transition-all ${compact ? "h-8 px-2.5 text-[11px]" : "h-10 px-3 text-xs"}`}
       style={
         payMode === mode
           ? { background: "var(--pos-accent)", color: "#ffffff" }
@@ -230,7 +239,7 @@ function PosNewCustomerCreditFields({
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
-        <label className={`font-semibold uppercase tracking-wider block ${compact ? "text-[10px]" : "text-[11px]"}`} style={s.label}>
+        <label className={`font-semibold uppercase tracking-wider block ${compact ? "text-[11px]" : "text-[11px]"}`} style={s.label}>
           Credit Limit (LKR)
         </label>
         <input
@@ -245,7 +254,7 @@ function PosNewCustomerCreditFields({
         />
       </div>
       <div className="space-y-1.5">
-        <label className={`font-semibold uppercase tracking-wider block ${compact ? "text-[10px]" : "text-[11px]"}`} style={s.label}>
+        <label className={`font-semibold uppercase tracking-wider block ${compact ? "text-[11px]" : "text-[11px]"}`} style={s.label}>
           Pay days / Salary due
         </label>
         <div className="flex flex-wrap gap-2">
@@ -352,6 +361,10 @@ interface CustomerInsight {
   creditBalance?: number;
   creditLimit?: number;
   creditAvailable?: number;
+  profile?: {
+    firstName?: string; lastName?: string | null; code?: string; email?: string | null; dateOfBirth?: string | null;
+    address?: string | null; notes?: string | null; createdAt?: string; lastPurchaseAt?: string | null; tier?: string; loyaltyPoints?: number;
+  };
 }
 interface SaleItemDetail { id: string; variantId: string; productId?: string; productName: string; variantName: string; sku: string; quantity: number; unitPrice: number; total: number; size?: string | null; color?: string | null; }
 interface SaleDetail { id: string; invoiceNumber: string; total: number; invoiceDate: string; status: string; customer?: SaleCustomer | null; items: SaleItemDetail[]; }
@@ -391,15 +404,6 @@ const POS_POPUP_NAVS = new Set(["customers", "orders", "vouchers", "quick-grn", 
 const RETAIL_FEATURE_BAR_SKIP = new Set(["demo-product", "reload", "hold-bills", "wallet-deposit"]);
 const STATUS_STYLE: Record<string,{bg:string;color:string}> = { COMPLETED:{bg:"#0f2a22",color:"var(--pos-success)"}, PENDING:{bg:"var(--pos-warn-bg)",color:"var(--pos-warn-soft)"}, CANCELLED:{bg:"#3f1515",color:"#f87171"}, REFUNDED:{bg:"#2e1a4a",color:"#c4b5fd"} };
 const TIER_COLOR: Record<string,string> = { bronze:"#78716c", silver:"#94a3b8", gold:"#22d3ee", platinum:"#8b5cf6", diamond:"#c084fc" };
-const PAYMENT_METHOD_COLOR: Record<string, string> = {
-  CASH: "#10b981",
-  CARD: "#3b82f6",
-  QR: "#a855f7",
-  BANK_TRANSFER: "#06b6d4",
-  CHEQUE: "#f59e0b",
-  WALLET: "#ec4899",
-};
-const paymentMethodLabel = (method: string) => method.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
 
 /** Cash keypad: digits plus a quick-cash column (Q0 = exact bill, Q1–Q3 = next notes up). */
@@ -410,7 +414,7 @@ function QuickCashLabel({ index, amount }: { index: number; amount: number }) {
   if (index !== 0) return <span className="tabular-nums">{text}</span>;
   return (
     <span className="flex flex-col items-center leading-tight">
-      <span className="text-[10px] font-semibold uppercase tracking-wide opacity-80">Exact</span>
+      <span className="text-[11px] font-semibold uppercase tracking-wide opacity-80">Exact</span>
       <span className="tabular-nums text-xs">{text}</span>
     </span>
   );
@@ -491,6 +495,9 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
   const [orders, setOrders] = React.useState<SaleRow[]>([]);
   const [ordersLoading, setOrdersLoading] = React.useState(false);
   const [reprintingId, setReprintingId] = React.useState<string | null>(null);
+  const [issuedVoucherCode, setIssuedVoucherCode] = React.useState<string | null>(null);
+  const { askReason, dialogs: reasonDialogs } = usePosDialogs();
+  const discountReasonPendingRef = React.useRef(false);
   const [touchMode, setTouchMode] = React.useState(false);
   const [cartWidth, setCartWidth] = React.useState(() => readPosCartWidth());
   const [productCardSize, setProductCardSize] = React.useState<PosProductCardSizeId>(() => readPosProductCardSize());
@@ -562,6 +569,12 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
   const [newCustLast, setNewCustLast] = React.useState("");
   const [newCustPhone, setNewCustPhone] = React.useState("");
   const [newCustEmail, setNewCustEmail] = React.useState("");
+  const [newCustDob, setNewCustDob] = React.useState("");
+  const [newCustAddress, setNewCustAddress] = React.useState("");
+  /** A customer that already has the phone number being typed in the register form. */
+  const [dupCustomer, setDupCustomer] = React.useState<CustomerItem | null>(null);
+  const [inlineLimit, setInlineLimit] = React.useState(30);
+  const [settleOpen, setSettleOpen] = React.useState(false);
   const [newCustCreditLimit, setNewCustCreditLimit] = React.useState("");
   const [newCustPayMode, setNewCustPayMode] = React.useState<"7" | "14" | "custom" | "salary">("7");
   const [newCustCustomDays, setNewCustCustomDays] = React.useState("");
@@ -813,9 +826,11 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
 
     if (needsApproval) {
       const label = type === "percentage" ? `${v}%` : `LKR ${formatNumber(v)}`;
-      const reason = window.prompt(
-        `Discount ${label} requires manager approval (over ${DISCOUNT_APPROVAL_THRESHOLD_PCT}%). Enter reason:`,
-      );
+      const reason = await askReason({
+        title: `Discount ${label}`,
+        message: `A discount over ${DISCOUNT_APPROVAL_THRESHOLD_PCT}% needs a manager's approval. Say why.`,
+        confirmLabel: "Send for approval",
+      });
       if (!reason?.trim()) {
         toast.error("Reason is required for manager approval");
         return;
@@ -1065,33 +1080,51 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     );
   }, []);
 
-  const handleHoldBill = React.useCallback(async () => {
-    if (!items.length) { toast.info("Cart is empty"); return; }
+  /**
+   * Removes the hold a restored bill came from. A hold that is already gone (a double click, a stale id kept from an
+   * earlier session, the same bill resumed at another till) is not an error: the bill is still on the till and must
+   * still be holdable again.
+   */
+  const releaseOldHold = React.useCallback(async (id: string) => {
     try {
-      if (activeHeldBillId) {
-        await api.delete(`/pos/hold/${activeHeldBillId}`);
-      }
+      await api.delete(`/pos/hold/${id}`);
+    } catch (e: unknown) {
+      if (!/not found/i.test((e as Error)?.message ?? "")) throw e;
+    }
+  }, []);
+
+  const holdingRef = React.useRef(false);
+  /** Parks the bill on the till (label = customer name, else the time). Returns true when it was held. */
+  const handleHoldBill = React.useCallback(async (opts?: { quiet?: boolean }): Promise<boolean> => {
+    if (!items.length) { toast.info("Cart is empty"); return false; }
+    if (holdingRef.current) return false; // a second F3 / click while the first hold is still saving
+    holdingRef.current = true;
+    try {
+      if (activeHeldBillId) await releaseOldHold(activeHeldBillId);
       const payload = getHoldPayload();
-      await api.post("/pos/hold", {
-        label: `Hold ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
-        data: payload,
-      });
+      const label = holdLabel(customer?.name, new Date());
+      await api.post("/pos/hold", { label, data: payload });
       clearCart();
       setCartNotes("");
       setDiscountInput("");
       setDiscountEditType("percentage");
       await loadHeldBills();
       await loadProducts();
-      toast.success("Bill held — stock reserved");
+      if (!opts?.quiet) toast.success(`Held: ${label} — stock reserved. Resume with F8`);
+      return true;
     } catch (e: unknown) {
       toast.error((e as Error).message ?? "Failed to hold bill");
+      return false;
+    } finally {
+      holdingRef.current = false;
     }
-  }, [items.length, activeHeldBillId, getHoldPayload, clearCart, loadHeldBills, loadProducts]);
+  }, [items.length, activeHeldBillId, customer?.name, getHoldPayload, clearCart, loadHeldBills, loadProducts, releaseOldHold]);
 
   const handleRestoreHeldBill = React.useCallback(async (bill: ServerHeldBill) => {
+    // A bill is already on the till: park it first so nothing is lost and the cashier is never blocked.
     if (items.length > 0 && activeHeldBillId !== bill.id) {
-      toast.error("Clear or checkout the current cart before restoring another hold");
-      return;
+      const parked = await handleHoldBill({ quiet: true });
+      if (!parked) return;
     }
     loadFromHeldBill(bill.data, bill.id);
     // A held bill keeps the prices of the moment it was held. Bring catalog lines up to today's selling price (the page of
@@ -1133,8 +1166,8 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     } else {
       patchPayState({ couponCode: "", couponDiscount: 0 });
     }
-    toast.success("Bill restored");
-  }, [items.length, activeHeldBillId, loadFromHeldBill, onCouponChange, setCoupon, patchPayState, products]);
+    toast.success(`Resumed: ${bill.label || "held bill"}`);
+  }, [items.length, activeHeldBillId, handleHoldBill, loadFromHeldBill, onCouponChange, setCoupon, patchPayState, products]);
 
   const handleDeleteHeldBill = React.useCallback(async (id: string) => {
     try {
@@ -1335,7 +1368,7 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     const t = setTimeout(async () => {
       setInlineCustLoading(true);
       try {
-        setInlineCustomers(await fetchPosCustomers(inlineCustomerSearch, 20));
+        setInlineCustomers(await fetchPosCustomers(inlineCustomerSearch, inlineLimit));
       } catch (e: unknown) {
         toast.error((e as Error).message ?? "Customer search failed");
       } finally {
@@ -1343,7 +1376,9 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
       }
     }, inlineCustomerSearch.trim() ? 300 : 0);
     return () => clearTimeout(t);
-  }, [inlineCustomerSearch, activeNav, posOpen, fetchPosCustomers]);
+  }, [inlineCustomerSearch, inlineLimit, activeNav, posOpen, fetchPosCustomers]);
+
+  React.useEffect(() => { setInlineLimit(30); }, [inlineCustomerSearch]);
 
   const productGroups = React.useMemo(() => {
     const m = new Map<string, ProductItem[]>();
@@ -1894,7 +1929,7 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     try {
       if (items.length > 0) {
         try {
-          if (activeHeldBillId) await api.delete(`/pos/hold/${activeHeldBillId}`);
+          if (activeHeldBillId) await releaseOldHold(activeHeldBillId);
           const who = activeCashier?.name ?? posCashierStorage.getCashier()?.name ?? user?.name ?? "cashier";
           await api.post("/pos/hold", {
             label: `${who} · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
@@ -1925,7 +1960,7 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     } finally {
       lockingRef.current = false;
     }
-  }, [items.length, activeHeldBillId, activeCashier?.name, user?.name, getHoldPayload, clearCart, loadHeldBills]);
+  }, [items.length, activeHeldBillId, activeCashier?.name, user?.name, getHoldPayload, clearCart, loadHeldBills, releaseOldHold]);
 
   lockCashierRef.current = lockCashier;
 
@@ -2087,35 +2122,11 @@ ${receiptSoftwareCreditHtml()}
 
   // Void: one request key per bill, so a retry after a timeout cannot refund twice (the API is idempotent on it).
   const voidKeysRef = React.useRef(new Map<string, string>());
-  const [voidingId, setVoidingId] = React.useState<string | null>(null);
-  const voidSale = React.useCallback(async (saleId: string, invoiceNumber: string) => {
-    const reason = window.prompt(
-      `Void bill ${invoiceNumber}?
-
-Everything still on the bill is returned: stock goes back and the customer is refunded to the original payment method.
-
-Reason (required):`,
-    );
-    if (reason === null) return;
-    if (reason.trim().length < 5) { toast.error("Enter a void reason (at least 5 characters)"); return; }
-    let key = voidKeysRef.current.get(saleId);
-    if (!key) { key = newClientRequestId(); voidKeysRef.current.set(saleId, key); }
-    setVoidingId(saleId);
-    try {
-      const res = await api.post<{ void: { returnNumber: string; refundAmount: number } }>(
-        `/returns/sales/${saleId}/void`,
-        { reason: reason.trim(), clientRequestId: key },
-      );
-      voidKeysRef.current.delete(saleId);
-      const v = res.data.void;
-      toast.success(`Bill ${invoiceNumber} voided (${v.returnNumber}). Refund LKR ${formatNumber(v.refundAmount)}.`);
-      void loadOrders();
-    } catch (e: unknown) {
-      toast.error((e as Error).message ?? "Failed to void the bill", { duration: 6000 });
-    } finally {
-      setVoidingId(null);
-    }
-  }, [loadOrders]);
+  const [voidTarget, setVoidTarget] = React.useState<{ id: string; invoiceNumber: string; customerName: string } | null>(null);
+  const voidSale = React.useCallback((saleId: string, invoiceNumber: string, customerName = "") => {
+    setVoidTarget({ id: saleId, invoiceNumber, customerName });
+  }, []);
+  const voidingId: string | null = null;
 
   const reprintSale = React.useCallback(async (saleId: string) => {
     setReprintingId(saleId);
@@ -2385,7 +2396,20 @@ Reason (required):`,
     let discountReason: string | undefined;
     const hasManualDiscount = discount > 0 || items.some((i) => (i.discountAmount ?? 0) > 0);
     if (hasManualDiscount && posTenantSettings.discountPolicy?.enabled && posTenantSettings.discountPolicy.reasonRequired) {
-      const entered = window.prompt("Reason for the discount (required by shop policy):");
+      // The dialog is asynchronous: ignore a second Pay press while it is open so one bill cannot start two checkouts.
+      if (discountReasonPendingRef.current) return;
+      discountReasonPendingRef.current = true;
+      let entered: string | null = null;
+      try {
+        entered = await askReason({
+          title: "Reason for the discount",
+          message: "Shop policy needs a reason for any manual discount.",
+          chips: ["Loyal customer", "Damaged item", "Price match", "Staff / family", "Manager approved"],
+          confirmLabel: "Continue to payment",
+        });
+      } finally {
+        discountReasonPendingRef.current = false;
+      }
       if (!entered?.trim()) { toast.error("Enter a reason for the discount"); return; }
       discountReason = entered.trim().slice(0, 200);
     }
@@ -2633,7 +2657,14 @@ Reason (required):`,
         clearCart();
         setSelectedCartIdx(-1);
       }
-    } finally{setCheckoutLoading(false);checkoutLatchRef.current.leave();}
+      // The hold this bill was resumed from is already gone (resumed elsewhere, deleted): the bill itself is fine,
+      // so forget the stale hold id and let the cashier press Pay again.
+      if (/Held bill not found/i.test(msg)) {
+        useCartStore.getState().setActiveHeldBillId(null);
+        toast.info("That hold was already removed. Press Pay again to finish this bill.");
+        void loadHeldBills();
+      }
+    } finally{setCheckoutLoading(false);checkoutLatchRef.current.leave();checkoutLatchRef.current.leave();}
   },[items,checkoutLoading,activePayment,numpad,totalAmt,products,customer,discountAmount,couponCode,loyaltyPointsToRedeem,payState,clearCart,cartNotes,activeHeldBillId,helperEmployeeId,giftVoucherCode,chequeNumber,cardLast4,payBankAccountId,payQrCodeId,bankAccounts,soundAlerts,loadHeldBills,applySoldStockLocally,loadTodayStats,refreshPrinterStatus,pendingDiscountApproval,receiptSettings,buildReceiptHtml,waBillEnabled,qrFeeSettings,reloadPosTenantSettings,changeAmt,operatorCanSellBillOnly,taxRate,discount,discountType,partialPayAmount,posTenantSettings.discountPolicy]);
 
   /** Quick Pay reload: post as its own cash sale immediately — current cart is untouched. */
@@ -2721,7 +2752,18 @@ Reason (required):`,
   const noSaleBusyRef = React.useRef(false);
   const openDrawerNoSale = React.useCallback(async () => {
     if (noSaleBusyRef.current) return;
-    const raw = window.prompt("No sale: why are you opening the cash drawer? (e.g. change for a customer)");
+    noSaleBusyRef.current = true;
+    let raw: string | null = null;
+    try {
+      raw = await askReason({
+        title: "No sale",
+        message: "Why are you opening the cash drawer? It is recorded against your name.",
+        chips: ["Change for a customer", "Cash check", "Wrong drawer opened", "Cash for a refund"],
+        confirmLabel: "Open drawer",
+      });
+    } finally {
+      noSaleBusyRef.current = false;
+    }
     if (raw === null) return;
     const reason = raw.replace(/\s+/g, " ").trim();
     if (reason.length < 3) { toast.error("Give a reason (at least 3 characters)"); return; }
@@ -2839,6 +2881,8 @@ ${rows}
         creditBalance?: number;
         creditLimit?: number;
         creditAvailable?: number;
+        firstName?: string; lastName?: string | null; code?: string; email?: string | null; dateOfBirth?: string | null;
+        address?: string | null; notes?: string | null; createdAt?: string; lastPurchaseAt?: string | null; tier?: string; loyaltyPoints?: number;
       }>(`/customers/${customerId}`);
       if (requestId !== customerInsightRequestId.current) return;
       const data = res.data;
@@ -2852,6 +2896,11 @@ ${rows}
         creditBalance: data.creditBalance,
         creditLimit: data.creditLimit,
         creditAvailable: data.creditAvailable,
+        profile: {
+          firstName: data.firstName, lastName: data.lastName, code: data.code, email: data.email, dateOfBirth: data.dateOfBirth,
+          address: data.address, notes: data.notes, createdAt: data.createdAt, lastPurchaseAt: data.lastPurchaseAt,
+          tier: data.tier, loyaltyPoints: data.loyaltyPoints,
+        },
       });
       setCustomerInsightError(false);
       try {
@@ -2988,11 +3037,28 @@ ${rows}
     }
   }, [creditPayAmount, creditPayMethod, creditPayChequeNumber, creditPayChequeDue, creditPayCardLast4, customerInsight?.creditBalance, customer, loadCustomerInsight, setCustomer]);
 
+  // Register form: warn as soon as the phone number already belongs to a customer (any way of writing it).
+  React.useEffect(() => {
+    const phone = newCustPhone.trim();
+    if (!(showNewCust || cartShowNewCust) || phone.replace(/\D/g, "").length < 9) { setDupCustomer(null); return; }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const rows = await fetchPosCustomers(phone, 8);
+        if (!cancelled) setDupCustomer(rows.find((c) => samePhone(c.phone, phone)) ?? null);
+      } catch { if (!cancelled) setDupCustomer(null); }
+    }, 350);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [newCustPhone, showNewCust, cartShowNewCust, fetchPosCustomers]);
+
   const resetNewCustomerForm = React.useCallback(() => {
     setNewCustFirst("");
     setNewCustLast("");
     setNewCustPhone("");
     setNewCustEmail("");
+    setNewCustDob("");
+    setNewCustAddress("");
+    setDupCustomer(null);
     setNewCustCreditLimit("");
     setNewCustPayMode("7");
     setNewCustCustomDays("");
@@ -3059,6 +3125,8 @@ ${rows}
         lastName: newCustLast.trim() || undefined,
         phone: newCustPhone.trim(),
         email: newCustEmail.trim() || undefined,
+        dateOfBirth: newCustDob || undefined,
+        address: newCustAddress.trim() || undefined,
         creditDays,
         ...(creditLimit !== undefined ? { creditLimit } : {}),
       });
@@ -3079,7 +3147,7 @@ ${rows}
       setNewCustSaving(false);
     }
   }, [
-    newCustFirst, newCustLast, newCustPhone, newCustEmail, newCustCreditLimit,
+    newCustFirst, newCustLast, newCustPhone, newCustEmail, newCustDob, newCustAddress, newCustCreditLimit,
     resolveNewCustomerCreditDays, resetNewCustomerForm, closeRegisterCustomer, applyCustomer,
   ]);
 
@@ -3465,356 +3533,62 @@ ${rows}
 
     // CUSTOMERS
     if (nav === "customers") {
-      const insightCustomer = previewCustomerId
-        ? inlineCustomers.find((c) => c.id === previewCustomerId) ?? (customer?.id === previewCustomerId ? customer : null)
-        : customer ?? null;
-      const cf = posCustomerFormStyles(isPosLight);
-      const warnRowStyle = { background: "var(--pos-warn-bg)", border: "1px solid var(--pos-warn-border)" } as const;
-      const warnText = { color: "#ffffff" } as const;
-      const warnSubtext = { color: "rgba(255,255,255,0.78)" } as const;
       return (
-      <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
-        {/* Search bar + Register button */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4" style={{color: isPosLight ? "#334155" : "var(--pos-muted)"}}/>
-            <input
-              ref={inlineCustomerSearchRef}
-              data-pos-customer-search
-              value={inlineCustomerSearch}
-              onChange={e=>{setInlineCustomerSearch(e.target.value);}}
-              placeholder="Type phone number or name…"
-              autoComplete="off"
-              className="w-full pl-9 pr-9 h-10 rounded-xl text-sm outline-none"
-              style={cf.input}
-            />
-            {inlineCustLoading&&<Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin" style={{color:"var(--pos-accent)"}}/>}
-          </div>
-          <button
-            type="button"
-            onClick={() => openRegisterCustomer(/^\d+$/.test(inlineCustomerSearch.trim()) ? inlineCustomerSearch.trim() : undefined)}
-            data-pos-accent=""
-            className="flex items-center gap-1.5 px-4 h-10 rounded-xl text-sm font-bold shrink-0 transition-all hover:opacity-90"
-            style={{ background: "var(--pos-accent)", color: "#ffffff" }}
-          >
-            <Plus className="h-4 w-4"/>Register New
-          </button>
-        </div>
-        {/* Active bill customer */}
-        {customer ? (
-          <div className="shrink-0 flex items-center gap-3 p-3 rounded-xl border" style={{background:"var(--pos-input)",borderColor:"var(--pos-success)"}}>
-            <div className="h-10 w-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0" style={{background:"var(--pos-accent)"}}>{customer.name?.[0]}</div>
-            <div className="flex-1 min-w-0"><p className="text-sm font-bold" style={{color:"var(--pos-text)"}}>{customer.name}</p><p className="text-xs" style={{color:"var(--pos-muted)"}}>{customer.phone}{showLoyalty ? <> · <span className="capitalize">{customer.membershipTier}</span> · {customer.loyaltyPoints} pts</> : null}</p></div>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-lg shrink-0" style={{background:"var(--pos-success)",color:"#ffffff"}}>On bill</span>
-            <button onClick={()=>{setCustomer(null);setCustomerInsight(null);setPreviewCustomerId(null);toast.info("Customer removed from bill");}} className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-white/10" style={{ border: "1px solid var(--pos-border)" }} aria-label="Remove from bill"><X className="h-4 w-4" style={{color:"var(--pos-muted)"}}/></button>
-          </div>
-        ) : (
-          <div className="shrink-0 flex items-center gap-3 p-3 rounded-xl border border-dashed" style={{borderColor:"var(--pos-border)",background:"var(--pos-card)"}}>
-            <User className="h-5 w-5 shrink-0" style={{color:"var(--pos-muted)"}}/>
-            <p className="text-sm flex-1" style={{color:"var(--pos-muted)"}}>No {workspace.customerLabel.toLowerCase()} on bill — tap <span className="font-bold" style={{ color: "var(--pos-text)" }}>Select</span> below</p>
-          </div>
-        )}
-        {/* List + insight */}
-        <div className="flex-1 min-h-0 grid gap-3 lg:grid-cols-2" style={{gridTemplateColumns:"minmax(280px,1fr) minmax(300px,1.15fr)"}}>
-          <div className="min-h-0 overflow-y-auto rounded-xl border p-2.5" style={{borderColor:"var(--pos-border)",background:"var(--pos-panel)"}}>
-            {inlineCustomers.length===0&&!inlineCustomerSearch&&!inlineCustLoading&&<div className="flex flex-col items-center justify-center h-48" style={{color:"var(--pos-muted-2)"}}><Users className="h-12 w-12 mb-2 opacity-20"/><p className="text-sm">No customers yet — register a new customer</p></div>}
-            {inlineCustomers.length===0&&inlineCustomerSearch&&!inlineCustLoading&&(
-              <div className="flex flex-col items-center justify-center h-40 gap-3" style={{color:"var(--pos-muted-2)"}}>
-                <AlertCircle className="h-8 w-8 opacity-30"/>
-                <p className="text-sm">No customers found</p>
-                <button type="button" onClick={()=>openRegisterCustomer(/^\d+$/.test(inlineCustomerSearch.trim())?inlineCustomerSearch.trim():undefined)} className="flex items-center gap-1.5 px-4 h-9 rounded-xl text-sm font-bold text-white" style={{background:"var(--pos-accent)"}}><Plus className="h-4 w-4"/>Register New Customer</button>
-              </div>
-            )}
-            <div className="space-y-2">
-              {inlineCustomers.map((c, cIdx)=>(
-                <div key={c.id} role="button" tabIndex={0}
-                  onClick={() => { setFocusedCustomerIdx(cIdx); void loadCustomerInsight(c.id); }}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); applyCustomer(c); } }}
-                  className="flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer"
-                  style={{background:focusedCustomerIdx===cIdx||previewCustomerId===c.id?"var(--pos-input)":"var(--pos-card)",borderColor:customer?.id===c.id?"var(--pos-success)":focusedCustomerIdx===cIdx||previewCustomerId===c.id?"var(--pos-accent)":"var(--pos-border)"}}>
-                  <div className="h-10 w-10 rounded-full flex items-center justify-center text-white font-bold shrink-0" style={{background:"var(--pos-accent)"}}>{c.name?.[0]}</div>
-                  <div className="flex-1 min-w-0"><p className="text-sm font-semibold truncate" style={{ color: "var(--pos-text)" }}>{c.name}</p><p className="text-xs truncate" style={{color:"var(--pos-muted)"}}>{c.phone}</p><div className="flex items-center gap-2 mt-0.5"><span className="text-[10px] font-bold capitalize" style={{color:TIER_COLOR[c.tier?.toLowerCase()??"bronze"]}}>{c.tier??"—"}</span>{showLoyalty && <span className="text-[10px]" style={{color:"var(--pos-muted-2)"}}>{c.loyaltyPoints} pts</span>}</div></div>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); applyCustomer(c); }} className="min-w-[5.5rem] px-3 py-2 rounded-lg text-[11px] font-bold text-white transition-all hover:opacity-90 shrink-0 flex items-center justify-center gap-1" style={{background:customer?.id===c.id?"var(--pos-success)":"var(--pos-accent)"}}>{customer?.id===c.id?<><Check className="h-3 w-3"/> Selected</>:"Select"}</button>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="min-h-0 overflow-y-auto rounded-xl border p-3 flex flex-col gap-4" style={{borderColor:"var(--pos-border)",background:"var(--pos-panel)"}}>
-            {!previewCustomerId && !customer ? (
-              <div className="flex flex-col items-center justify-center flex-1" style={{color:"var(--pos-muted-2)"}}>
-                <FileText className="h-12 w-12 mb-2 opacity-20"/>
-                <p className="text-sm font-medium">Customer history</p>
-                <p className="text-xs mt-1 text-center opacity-70">Tap a customer to preview bills & top products, then Select to add to bill</p>
-              </div>
-            ) : customerInsightLoading ? (
-              <LoadingCenter className="flex-1 py-0" size={80} />
-            ) : (
-              <>
-                <div className="shrink-0 pb-3 border-b" style={{ borderColor: "var(--pos-border)" }}>
-                  <p className="text-sm font-bold truncate" style={{ color: "var(--pos-text)" }}>{insightCustomer?.name ?? "Customer"}</p>
-                  {insightCustomer?.phone && <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>{insightCustomer.phone}</p>}
-                  <p className="text-xs mt-0.5" style={{color:"var(--pos-muted)"}}>
-                    {typeof customerInsight?.totalOrders === "number" ? `${customerInsight.totalOrders} orders` : `${customerInsight?.sales.length ?? 0} recent bills`}
-                    {typeof customerInsight?.totalSpent === "number" ? ` · LKR ${formatNumber(customerInsight.totalSpent)} spent` : ""}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 mt-3">
-                    <div className="rounded-lg px-3 py-2" style={{ background: "var(--pos-card)", border: "1px solid var(--pos-border)" }}>
-                      <p className="text-[10px] font-bold uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>Available wallet</p>
-                      <p className="text-sm font-bold tabular-nums" style={{ color: "var(--pos-success-soft)" }}>LKR {formatNumber(customerInsight?.walletBalance ?? 0)}</p>
-                    </div>
-                    <div className="rounded-lg px-3 py-2" style={{ background: "var(--pos-card)", border: "1px solid var(--pos-border)" }}>
-                      <p className="text-[10px] font-bold uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>Outstanding credit</p>
-                      <p className="text-sm font-bold tabular-nums" style={warnText}>LKR {formatNumber(customerInsight?.creditBalance ?? 0)}</p>
-                    </div>
-                  </div>
-                  <p className="text-[10px] mt-2" style={{ color: "var(--pos-muted)" }}>
-                    Credit limit LKR {formatNumber(customerInsight?.creditLimit ?? 0)} · Available LKR {formatNumber(customerInsight?.creditAvailable ?? 0)}
-                  </p>
-                </div>
-                {previewCustomerId && (
-                  <div className="shrink-0 rounded-xl border p-3 space-y-2" style={{background:"var(--pos-card)",borderColor:"var(--pos-border)"}}>
-                    <p className="text-xs font-bold uppercase tracking-wide" style={{color:"var(--pos-muted)"}}>Settle outstanding</p>
-                    <div className="flex gap-2">
-                      <input
-                        type="number"
-                        min={0.01}
-                        step="0.01"
-                        value={creditPayAmount}
-                        onChange={(e) => setCreditPayAmount(e.target.value)}
-                        placeholder={(customerInsight?.creditBalance ?? 0) > 0
-                          ? `Owed ${formatNumber(customerInsight?.creditBalance ?? 0)} · extra goes to wallet`
-                          : "Amount (saved to wallet)"}
-                        className="flex-1 h-9 rounded-xl px-3 text-sm text-white outline-none"
-                        style={{background:"var(--pos-input)",border:"1px solid var(--pos-border)"}}
-                      />
-                      <select
-                        value={creditPayMethod}
-                        onChange={(e) => setCreditPayMethod(e.target.value)}
-                        className="h-9 rounded-xl px-2 text-xs text-white outline-none"
-                        style={{background:"var(--pos-input)",border:"1px solid var(--pos-border)"}}
-                      >
-                        <option value="CASH">Cash</option>
-                        <option value="CARD">Card</option>
-                        <option value="UPI">UPI</option>
-                        <option value="BANK_TRANSFER">Bank</option>
-                        <option value="CHEQUE">Cheque</option>
-                      </select>
-                    </div>
-                    {Number(creditPayAmount) > 0 && Number(creditPayAmount) > (customerInsight?.creditBalance ?? 0) + 0.01 && (
-                      <p className="text-xs font-semibold" style={{ color: "var(--pos-success)" }}>
-                        + LKR {formatNumber(Number(creditPayAmount) - (customerInsight?.creditBalance ?? 0))} will be saved to wallet
-                      </p>
-                    )}
-                    {creditPayMethod === "CARD" && (
-                      <input
-                        type="text"
-                        value={creditPayCardLast4}
-                        onChange={(e) => setCreditPayCardLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                        inputMode="numeric"
-                        maxLength={4}
-                        required
-                        autoComplete="off"
-                        aria-label="Card last 4 digits"
-                        placeholder="Card last 4 digits"
-                        className="h-9 w-full rounded-xl px-3 text-sm text-white outline-none font-mono tracking-widest"
-                        style={{background:"var(--pos-input)",border:"1px solid var(--pos-border)"}}
-                      />
-                    )}
-                    {creditPayMethod === "CHEQUE" && (
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={creditPayChequeNumber}
-                          onChange={(e) => setCreditPayChequeNumber(e.target.value)}
-                          placeholder="Cheque #"
-                          className="h-9 rounded-xl px-3 text-sm text-white outline-none"
-                          style={{background:"var(--pos-input)",border:"1px solid var(--pos-border)"}}
-                        />
-                        <input
-                          type="date"
-                          value={creditPayChequeDue}
-                          min="2000-01-01"
-                          max="2099-12-31"
-                          onChange={(e) => setCreditPayChequeDue(e.target.value)}
-                          title="Cheque Date — future dates allowed"
-                          className="h-9 rounded-xl px-3 text-sm text-white outline-none"
-                          style={{background:"var(--pos-input)",border:"1px solid var(--pos-border)",colorScheme:"dark"}}
-                        />
-                      </div>
-                    )}
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={creditPayBusy || !(Number(creditPayAmount) > 0)}
-                        className="w-full h-8 rounded-lg text-[10px] font-bold text-white disabled:opacity-40"
-                        style={{background:"var(--pos-success-grad)"}}
-                        onClick={() => void payCustomerOutstanding(previewCustomerId, insightCustomer?.name ?? "Customer")}
-                      >
-                        {creditPayBusy ? "Paying…" : "Receive payment"}
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div className="rounded-xl border p-3 space-y-2" style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold uppercase tracking-wide" style={{ color: "var(--pos-text)" }}>
-                      {customerHistoryFull ? "Complete customer history" : "Recent account activity"}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={customerInsightLoading || customerHistoryLoading}
-                        onClick={() => customerHistoryFull
-                          ? void loadCompleteCustomerHistory(previewCustomerId!, null, false)
-                          : void loadCustomerInsight(previewCustomerId!)}
-                        className="text-[10px] font-bold underline disabled:opacity-50"
-                        style={{ color: "var(--pos-accent-soft)" }}
-                      >
-                        Refresh
-                      </button>
-                      {!customerHistoryFull && (
-                        <button
-                          type="button"
-                          onClick={() => void loadCompleteCustomerHistory(previewCustomerId!)}
-                          className="text-[10px] font-bold underline"
-                          style={{ color: "var(--pos-accent-soft)" }}
-                        >
-                          View full history
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {customerHistoryBranchScope?.walletAndCreditEntriesOmitted && (
-                    <p className="text-[10px] leading-relaxed" style={{ color: "var(--pos-warn-soft)" }}>
-                      Wallet and credit history is omitted for this branch-filtered view because account transactions have no branch attribution. Balances shown above are all-branch.
-                    </p>
-                  )}
-                  {customerInsightError || customerHistoryError ? (
-                    <div className="text-center py-2">
-                      <p className="text-[10px] mb-2" style={{ color: "var(--pos-warn-soft)" }}>Customer history could not be loaded.</p>
-                      <button
-                        type="button"
-                        onClick={() => customerHistoryFull
-                          ? void loadCompleteCustomerHistory(previewCustomerId!, customerHistoryCursor, Boolean(customerHistoryCursor))
-                          : void loadCustomerInsight(previewCustomerId!)}
-                        className="text-[10px] font-bold underline"
-                        style={{ color: "var(--pos-accent-soft)" }}
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  ) : customerHistory.length === 0 ? (
-                    <p className="text-[10px] py-2 text-center" style={{ color: "var(--pos-muted)" }}>No customer transactions yet</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {customerHistory.map((entry) => {
-                        const amount = ["CREDIT_SETTLEMENT", "WALLET_PAYMENT"].includes(entry.category)
-                          ? -Math.abs(entry.amount)
-                          : Math.abs(entry.amount);
-                        const balanceEffect = [
-                          entry.walletBalanceAfter !== null && entry.walletBalanceAfter !== undefined ? `Wallet ${formatNumber(entry.walletBalanceAfter)}` : null,
-                          entry.creditBalanceAfter !== null && entry.creditBalanceAfter !== undefined ? `Credit ${formatNumber(entry.creditBalanceAfter)}` : null,
-                        ].filter(Boolean).join(" · ");
-                        const categoryLabel = entry.category.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-                        return (
-                          <div key={entry.id} className="rounded-lg px-2.5 py-2" style={{ background: "var(--pos-panel)", border: "1px solid var(--pos-border)" }}>
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="text-[10px] font-semibold truncate" style={{ color: "var(--pos-text)" }}>{categoryLabel}</p>
-                                <p className="text-[10px] truncate" style={{ color: "var(--pos-muted)" }}>
-                                  {new Date(entry.createdAt).toLocaleString("en-LK", { dateStyle: "medium", timeStyle: "short" })}
-                                  {entry.reference ? ` · ${entry.reference}` : ""}
-                                </p>
-                                {entry.description && <p className="text-[10px] truncate" style={{ color: "var(--pos-muted)" }}>{entry.description}</p>}
-                              </div>
-                              <div className="text-right shrink-0">
-                                <p className="text-[10px] font-bold tabular-nums" style={{ color: amount < 0 ? "var(--pos-success-soft)" : "var(--pos-text)" }}>
-                                  {amount > 0 ? "+" : ""}LKR {formatNumber(amount)}
-                                </p>
-                                {balanceEffect && <p className="text-[9px] tabular-nums" style={{ color: "var(--pos-muted)" }}>{balanceEffect}</p>}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {customerHistoryFull && customerHistoryHasMore && !customerHistoryError && (
-                    <button
-                      type="button"
-                      disabled={customerHistoryLoading}
-                      onClick={() => void loadCompleteCustomerHistory(previewCustomerId!, customerHistoryCursor, true)}
-                      className="w-full text-[10px] font-bold py-1 disabled:opacity-50"
-                      style={{ color: "var(--pos-accent-soft)" }}
-                    >
-                      {customerHistoryLoading ? "Loading…" : "Load more transactions"}
-                    </button>
-                  )}
-                </div>
-                <div className="space-y-2 pt-1 border-t" style={{ borderColor: "var(--pos-border)" }}>
-                  <div className="flex items-center gap-2 pt-2">
-                    <Receipt className="h-3.5 w-3.5" style={{color:"var(--pos-accent)"}}/>
-                    <p className="text-xs font-bold uppercase tracking-wide" style={{color:"var(--pos-text)"}}>Customer history</p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {Object.entries(PAYMENT_METHOD_COLOR).map(([method, color]) => (
-                      <span key={method} className="text-[9px] font-semibold px-2 py-1 rounded-md" style={{ color, background: `${color}22`, border: `1px solid ${color}66` }}>
-                        {paymentMethodLabel(method)}
-                      </span>
-                    ))}
-                  </div>
-                  {(customerInsight?.sales.length ?? 0) === 0 ? (
-                    <p className="text-xs py-3 text-center" style={{color:"var(--pos-muted-2)"}}>No customer history</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {customerInsight!.sales.map((sale) => {
-                        const isPending = sale.paymentStatus === "PENDING";
-                        const due = sale.balanceDue ?? (isPending ? sale.total - (sale.amountPaid ?? 0) : 0);
-                        return (
-                        <div key={sale.id} className="flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-lg" style={{background:isPending?"var(--pos-warn-bg)":"var(--pos-card)",border:`1px solid ${isPending?"var(--pos-warn-border)":"var(--pos-border)"}`}}>
-                          <div className="min-w-0">
-                            <p className="text-xs font-mono font-bold truncate" style={{color:isPending?"#ffffff":"var(--pos-accent)"}}>{sale.invoiceNumber}</p>
-                            <p className="text-[10px] mt-0.5" style={{color:isPending?"rgba(255,255,255,0.78)":"var(--pos-muted)"}}>{new Date(sale.invoiceDate).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})} · {sale._count?.items ?? 0} items{isPending && due > 0 ? ` · Due LKR ${formatNumber(due)}` : ""}</p>
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {(sale.payments?.length ? sale.payments : [{ method: isPending ? "CREDIT" : "CASH", amount: sale.amountPaid ?? sale.total }]).map((payment, index) => {
-                                const color = PAYMENT_METHOD_COLOR[payment.method] ?? "#f97316";
-                                return <span key={`${payment.method}-${index}`} className="text-[9px] font-semibold px-1.5 py-0.5 rounded" style={{ color: isPending && payment.method === "CREDIT" ? "#ffffff" : color, background: isPending && payment.method === "CREDIT" ? "rgba(255,255,255,0.18)" : `${color}22` }}>{paymentMethodLabel(payment.method)} · LKR {formatNumber(payment.amount)}</span>;
-                              })}
-                            </div>
-                          </div>
-                          <p className="text-xs font-bold font-mono shrink-0 tabular-nums" style={{ color: isPending ? "#ffffff" : "var(--pos-text)" }}>LKR {formatNumber(sale.total)}</p>
-                        </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-                <div className="space-y-2 pt-1 border-t" style={{ borderColor: "var(--pos-border)" }}>
-                  <div className="flex items-center gap-2 pt-2">
-                    <TrendingUp className="h-3.5 w-3.5" style={{color:"var(--pos-success)"}}/>
-                    <p className="text-xs font-bold uppercase tracking-wide" style={{color:"var(--pos-text)"}}>Top products</p>
-                  </div>
-                  {(customerInsight?.topProducts.length ?? 0) === 0 ? (
-                    <p className="text-xs py-3 text-center" style={{color:"var(--pos-muted-2)"}}>No purchase history yet</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {customerInsight!.topProducts.map((p, idx) => (
-                        <div key={`${p.variantId}-${idx}`} className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg" style={{background:"var(--pos-card)",border:"1px solid var(--pos-border)"}}>
-                          <span className="h-6 w-6 rounded-md flex items-center justify-center text-[10px] font-bold shrink-0" style={{background:"rgba(16,185,129,0.15)",color:"var(--pos-success)"}}>{idx + 1}</span>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-semibold truncate" style={{ color: "var(--pos-text)" }}>{p.productName}</p>
-                            <p className="text-[10px]" style={{color:"var(--pos-muted)"}}>{p.qty} sold · LKR {formatNumber(p.spent)}</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+        <PosCustomersPanel
+          label={workspace.customerLabel}
+          showLoyalty={showLoyalty}
+          search={inlineCustomerSearch}
+          onSearch={setInlineCustomerSearch}
+          searchRef={inlineCustomerSearchRef}
+          loading={inlineCustLoading}
+          customers={inlineCustomers}
+          limit={inlineLimit}
+          onShowMore={() => setInlineLimit(50)}
+          focusedIdx={focusedCustomerIdx}
+          onFocusIdx={setFocusedCustomerIdx}
+          billCustomerId={customer?.id ?? null}
+          onAddToBill={(c) => applyCustomer(c as CustomerItem)}
+          onRemoveFromBill={() => { setCustomer(null); toast.info("Customer removed from bill"); }}
+          previewId={previewCustomerId}
+          onPreview={(id) => void loadCustomerInsight(id)}
+          insight={customerInsight}
+          insightLoading={customerInsightLoading}
+          insightError={customerInsightError}
+          onRefresh={() => (customerHistoryFull && previewCustomerId
+            ? void loadCompleteCustomerHistory(previewCustomerId, null, false)
+            : previewCustomerId ? void loadCustomerInsight(previewCustomerId) : undefined)}
+          history={customerHistory}
+          historyFull={customerHistoryFull}
+          historyLoading={customerHistoryLoading}
+          historyError={customerHistoryError || customerInsightError}
+          historyHasMore={customerHistoryHasMore}
+          historyOmitted={!!customerHistoryBranchScope?.walletAndCreditEntriesOmitted}
+          onLoadHistory={(append) => { if (previewCustomerId) void loadCompleteCustomerHistory(previewCustomerId, append ? customerHistoryCursor : undefined, append); }}
+          onRegister={(phone) => openRegisterCustomer(phone)}
+          onWalletTopUp={() => {
+            const row = inlineCustomers.find((c) => c.id === previewCustomerId);
+            if (customer?.id !== previewCustomerId) {
+              if (!row) { toast.error("Select the customer first"); return; }
+              applyCustomer(row);
+            }
+            setShowWalletDeposit(true);
+          }}
+          credit={{
+            amount: creditPayAmount, setAmount: setCreditPayAmount,
+            method: creditPayMethod, setMethod: setCreditPayMethod,
+            cardLast4: creditPayCardLast4, setCardLast4: setCreditPayCardLast4,
+            chequeNumber: creditPayChequeNumber, setChequeNumber: setCreditPayChequeNumber,
+            chequeDue: creditPayChequeDue, setChequeDue: setCreditPayChequeDue,
+            busy: creditPayBusy,
+            submit: () => { if (previewCustomerId) void payCustomerOutstanding(previewCustomerId, inlineCustomers.find((c) => c.id === previewCustomerId)?.name ?? "Customer"); },
+          }}
+          onOpenBill={(id) => void reprintSale(id)}
+          onSaved={() => {
+            if (previewCustomerId) void loadCustomerInsight(previewCustomerId, true);
+            setInlineLimit((n) => n);
+            void fetchPosCustomers(inlineCustomerSearch, inlineLimit).then(setInlineCustomers).catch(() => undefined);
+          }}
+        />
       );
     }
 
@@ -3830,9 +3604,9 @@ ${rows}
               const kbFocus = focusedHeldIdx === idx;
               return (
                 <div key={bill.id} className="rounded-xl border p-3 flex flex-col gap-2 transition-all" style={{background:"var(--pos-card)",borderColor:kbFocus?"var(--pos-accent)":"var(--pos-border)",boxShadow:kbFocus?"0 0 0 2px rgba(var(--pos-accent-rgb),0.35)":"none"}}>
-                  <div className="flex items-start justify-between"><div><p className="text-white text-xs font-bold">{bill.label ?? `Bill #${serverHeldBills.length-idx}`}</p><p className="text-[10px]" style={{color:"var(--pos-muted)"}}>{new Date(bill.createdAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}  {billItems.length} item(s)</p></div><span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{background:"var(--pos-warn-bg)",color:"var(--pos-warn)"}}>Reserved</span></div>
+                  <div className="flex items-start justify-between"><div><p className="text-white text-xs font-bold">{bill.label ?? `Bill #${serverHeldBills.length-idx}`}</p><p className="text-[11px]" style={{color:"var(--pos-muted)"}}>{new Date(bill.createdAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}  {billItems.length} item(s)</p></div><span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{background:"var(--pos-warn-bg)",color:"var(--pos-warn)"}}>Reserved</span></div>
                   {bill.data?.customer&&<div className="flex items-center gap-2 px-2 py-1 rounded-lg" style={{background:"rgba(var(--pos-accent-rgb),0.1)"}}><User className="h-3 w-3" style={{color:"var(--pos-accent)"}}/><span className="text-xs text-white">{bill.data.customer.name}</span></div>}
-                  <div className="space-y-0.5">{billItems.slice(0,3).map(i=><div key={i.variantId} className="flex justify-between text-[10px]"><span className="truncate flex-1 mr-2" style={{color:"var(--pos-text-secondary)"}}>{i.productName} {i.variantName} ×{i.quantity}</span><span className="font-mono" style={{color:"var(--pos-muted)"}}>LKR {formatNumber(i.unitPrice*i.quantity)}</span></div>)}{billItems.length>3&&<p className="text-[10px]" style={{color:"var(--pos-muted-2)"}}>+{billItems.length-3} more items</p>}</div>
+                  <div className="space-y-0.5">{billItems.slice(0,3).map(i=><div key={i.variantId} className="flex justify-between text-[11px]"><span className="truncate flex-1 mr-2" style={{color:"var(--pos-text-secondary)"}}>{i.productName} {i.variantName} ×{i.quantity}</span><span className="font-mono" style={{color:"var(--pos-muted)"}}>LKR {formatNumber(i.unitPrice*i.quantity)}</span></div>)}{billItems.length>3&&<p className="text-[11px]" style={{color:"var(--pos-muted-2)"}}>+{billItems.length-3} more items</p>}</div>
                   <div className="flex items-center justify-between pt-1 border-t" style={{borderColor:"var(--pos-border)"}}><span className="text-white text-sm font-bold">LKR {formatNumber(billTotal)}</span><div className="flex gap-2"><button onClick={()=>handleDeleteHeldBill(bill.id)} className="px-2.5 h-7 rounded-lg text-[11px] font-semibold transition-all hover:opacity-80" style={{background:"rgba(239,68,68,0.15)",color:"#ef4444"}}>Delete</button><button onClick={()=>handleRestoreHeldBill(bill)} className="px-2.5 h-7 rounded-lg text-[11px] font-bold text-white transition-all hover:opacity-90" style={{background:"var(--pos-success)"}}>Restore</button></div></div>
                 </div>
               );
@@ -3842,56 +3616,31 @@ ${rows}
       </div>
     );
 
-    // ORDERS — today's sales + reprint
+    // ORDERS — today's sales + reprint / void / claim
     if (nav === "orders") return (
-      <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
-        <div className="flex items-center justify-between shrink-0">
-          <h2 className="pos-dup-title text-white font-bold text-base">
-            {viewAllSales ? "Current Sales (Today)" : "My Sales (Today)"}
-          </h2>
-          <button onClick={loadOrders} className="flex items-center gap-1.5 px-3 h-8 rounded-xl text-xs font-semibold border transition-all hover:bg-white/10" style={{borderColor:"var(--pos-border)",color:"var(--pos-muted)"}}>
-            <RefreshCw className={cn("h-3.5 w-3.5",ordersLoading&&"animate-spin")}/>Refresh
-          </button>
-        </div>
-        {ordersLoading?(<LoadingCenter className="flex-1 py-0" size={88} />):orders.length===0?(<div className="flex flex-col items-center justify-center flex-1" style={{color:"var(--pos-muted-2)"}}><FileText className="h-16 w-16 mb-3 opacity-20"/><p className="text-sm">{viewAllSales ? "No sales today" : "No bills on this counter today"}</p><p className="text-xs mt-1 opacity-70">{viewAllSales ? "Branch sales appear here" : "Bills of the cashiers on this counter"}</p></div>):(
-          <div className="flex-1 overflow-y-auto rounded-xl border" style={{borderColor:"var(--pos-border)"}}>
-            <table className="w-full text-sm">
-              <thead style={{position:"sticky",top:0,background:"var(--pos-panel)"}}><tr>{["Invoice","Customer","Items","Total","Method","Time","Status","Actions"].map(h=><th key={h} className="text-left px-3 py-2.5 text-[11px] font-semibold" style={{color:"var(--pos-muted)",borderBottom:"1px solid var(--pos-border)"}}>{h}</th>)}</tr></thead>
-              <tbody>{orders.map((o,i)=>{const st=STATUS_STYLE[o.status]??{bg:"rgba(100,100,100,0.15)",color:"#9ca3af"};return(<tr key={o.id} style={{borderBottom:"1px solid var(--pos-border)",background:i%2===0?"transparent":"var(--pos-hover)"}}>
-                <td className="px-3 py-2 font-mono text-xs font-bold" style={{color:"var(--pos-accent)"}}>{o.invoiceNumber}</td>
-                <td className="px-3 py-2 text-xs text-white">{formatSaleCustomerName(o.customer)}</td>
-                <td className="px-3 py-2 text-xs" style={{color:"var(--pos-muted)"}}>{o._count?.items??0}</td>
-                <td className="px-3 py-2 text-xs font-bold font-mono text-white">LKR {formatNumber(o.total)}</td>
-                <td className="px-3 py-2 text-xs" style={{color:"var(--pos-muted)"}}>{o.payments?.[0]?.method ?? o.paymentMethod ?? "-"}</td>
-                <td className="px-3 py-2 text-xs" style={{color:"var(--pos-muted)"}}>{new Date(o.invoiceDate).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</td>
-                <td className="px-3 py-2"><span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{background:st.bg,color:st.color}}>{o.status}</span></td>
-                <td className="px-3 py-2">
-                  <div className="flex gap-1">
-                    <button type="button" onClick={() => reprintSale(o.id)} disabled={reprintingId===o.id} className="text-[10px] font-bold px-2 py-1 rounded-lg text-white whitespace-nowrap disabled:opacity-50" style={{background:"rgba(var(--pos-accent-rgb),0.85)"}}>
-                      {reprintingId===o.id ? <Loader2 className="inline h-3 w-3 animate-spin"/> : <Printer className="inline h-3 w-3 mr-0.5 -mt-0.5"/>}
-                      Reprint
-                    </button>
-                    {adminBypass && (o.status==="COMPLETED" || o.status==="PARTIALLY_REFUNDED") && (
-                      <button type="button" onClick={() => void voidSale(o.id, o.invoiceNumber)} disabled={voidingId===o.id} className="text-[10px] font-bold px-2 py-1 rounded-lg text-white whitespace-nowrap disabled:opacity-50" style={{background:"rgba(239,68,68,0.8)"}}>
-                        {voidingId===o.id ? <Loader2 className="inline h-3 w-3 animate-spin"/> : <XCircle className="inline h-3 w-3 mr-0.5 -mt-0.5"/>}
-                        Void
-                      </button>
-                    )}
-                    {hasShopModule(profile,"warranty") && o.status==="COMPLETED" && (
-                      <button type="button" onClick={()=>{setWarrantySaleId(o.id);setActiveNav("warranty");}} className="text-[10px] font-bold px-2 py-1 rounded-lg text-white whitespace-nowrap" style={{background:"rgba(16,185,129,0.7)"}}>
-                        <Wrench className="inline h-3 w-3 mr-0.5 -mt-0.5"/>Claim
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>);})}</tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <PosOrdersPanel
+        orders={orders.map((o) => ({
+          id: o.id,
+          invoiceNumber: o.invoiceNumber,
+          total: o.total,
+          invoiceDate: o.invoiceDate,
+          status: o.status,
+          paymentMethod: o.paymentMethod,
+          payments: o.payments,
+          customerName: formatSaleCustomerName(o.customer),
+          itemCount: o._count?.items ?? 0,
+        }))}
+        loading={ordersLoading}
+        viewAll={viewAllSales}
+        reprintingId={reprintingId}
+        canClaim={hasShopModule(profile, "warranty")}
+        onRefresh={loadOrders}
+        onReprint={(id) => void reprintSale(id)}
+        onVoid={(o) => voidSale(o.id, o.invoiceNumber, o.customerName)}
+        onClaim={(id) => { setWarrantySaleId(id); setActiveNav("warranty"); }}
+      />
     );
 
-    // GIFT VOUCHERS
     if (nav === "vouchers") {
       const issueVoucher = async () => {
         const amt = parseFloat(voucherIssueAmt);
@@ -3900,9 +3649,10 @@ ${rows}
         try {
           const r = await api.post<{ code: string; balance: number }>("/pos/gift-vouchers", {
             amount: amt,
-            issuedToName: voucherIssueName || undefined,
+            issuedToName: voucherIssueName.trim() || undefined,
           });
           toast.success(`Issued ${r.data.code} · LKR ${formatNumber(r.data.balance)}`);
+          setIssuedVoucherCode(r.data.code);
           setVoucherIssueAmt(""); setVoucherIssueName("");
           loadVouchers();
         } catch (e: unknown) {
@@ -3912,38 +3662,16 @@ ${rows}
         }
       };
       return (
-        <div className="flex flex-col h-full overflow-hidden p-4 gap-4">
-          <h2 className="pos-dup-title text-white font-bold text-base">Gift Vouchers</h2>
-          <div className="rounded-xl border p-4 space-y-3" style={{background:"var(--pos-card)",borderColor:"var(--pos-border)"}}>
-            <p className="text-xs" style={{color:"var(--pos-muted)"}}>Issue a new gift voucher (redeem at checkout via Voucher payment)</p>
-            <div className="grid grid-cols-2 gap-2">
-              <Input type="number" placeholder="Amount (LKR)" value={voucherIssueAmt} onChange={(e)=>setVoucherIssueAmt(e.target.value)} className="bg-[var(--pos-input)] border-[var(--pos-border)] text-white" />
-              <Input placeholder="Recipient name (optional)" value={voucherIssueName} onChange={(e)=>setVoucherIssueName(e.target.value)} className="bg-[var(--pos-input)] border-[var(--pos-border)] text-white" />
-            </div>
-            <button type="button" onClick={issueVoucher} disabled={voucherBusy} className="px-4 h-10 rounded-xl text-sm font-bold text-white disabled:opacity-50" style={{background:"var(--pos-accent)"}}>
-              {voucherBusy ? <Loader2 className="h-4 w-4 animate-spin inline mr-2"/> : <Gift className="h-4 w-4 inline mr-2"/>}
-              Issue Voucher
-            </button>
-          </div>
-          <div className="flex-1 overflow-y-auto rounded-xl border" style={{borderColor:"var(--pos-border)"}}>
-            <table className="w-full text-sm">
-              <thead style={{position:"sticky",top:0,background:"var(--pos-panel)"}}>
-                <tr>{["Code","Balance","Initial","Status"].map(h=><th key={h} className="text-left px-3 py-2 text-[11px]" style={{color:"var(--pos-muted)"}}>{h}</th>)}</tr>
-              </thead>
-              <tbody>
-                {vouchers.map((v)=>(
-                  <tr key={v.id} className="border-t" style={{borderColor:"var(--pos-border)"}}>
-                    <td className="px-3 py-2 font-mono text-xs text-white">{v.code}</td>
-                    <td className="px-3 py-2 text-xs" style={{ color: "var(--pos-success-soft)" }}>LKR {formatNumber(v.balance)}</td>
-                    <td className="px-3 py-2 text-xs" style={{color:"var(--pos-muted)"}}>LKR {formatNumber(v.initialAmount)}</td>
-                    <td className="px-3 py-2 text-xs" style={{color:"var(--pos-text-secondary)"}}>{v.status}</td>
-                  </tr>
-                ))}
-                {!vouchers.length && <tr><td colSpan={4} className="px-3 py-8 text-center text-sm" style={{color:"var(--pos-muted-2)"}}>No vouchers yet</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <PosVouchersPanel
+          vouchers={vouchers}
+          amount={voucherIssueAmt}
+          onAmount={setVoucherIssueAmt}
+          name={voucherIssueName}
+          onName={setVoucherIssueName}
+          busy={voucherBusy}
+          onIssue={() => void issueVoucher()}
+          issuedCode={issuedVoucherCode}
+        />
       );
     }
 
@@ -4042,8 +3770,8 @@ ${rows}
                 {["search","items","confirm","done"].map((s,i)=>(
                   <React.Fragment key={s}>
                     <div className="flex items-center gap-1">
-                      <div className="h-5 w-5 rounded-full flex items-center justify-center text-[10px] font-bold" style={{background:["search","items","confirm","done"].indexOf(returnStep)>=i?"var(--pos-accent)":"var(--pos-input)",color:["search","items","confirm","done"].indexOf(returnStep)>=i?"#fff":"var(--pos-muted-2)"}}>{i+1}</div>
-                      <span className="text-[10px] capitalize" style={{color:["search","items","confirm","done"].indexOf(returnStep)>=i?"var(--pos-text-secondary)":"var(--pos-muted-2)"}}>{s=="search"?"Find Sale":s=="items"?"Select Items":s=="confirm"?"Confirm":"Done"}</span>
+                      <div className="h-5 w-5 rounded-full flex items-center justify-center text-[11px] font-bold" style={{background:["search","items","confirm","done"].indexOf(returnStep)>=i?"var(--pos-accent)":"var(--pos-input)",color:["search","items","confirm","done"].indexOf(returnStep)>=i?"#fff":"var(--pos-muted-2)"}}>{i+1}</div>
+                      <span className="text-[11px] capitalize" style={{color:["search","items","confirm","done"].indexOf(returnStep)>=i?"var(--pos-text-secondary)":"var(--pos-muted-2)"}}>{s=="search"?"Find Sale":s=="items"?"Select Items":s=="confirm"?"Confirm":"Done"}</span>
                     </div>
                     {i<3&&<div className="w-6 h-px mx-1" style={{background:"var(--pos-border)"}}/>}
                   </React.Fragment>
@@ -4074,7 +3802,7 @@ ${rows}
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-white font-bold text-sm">LKR {formatNumber(row.total)}</p>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{background:STATUS_STYLE[row.status]?.bg??"rgba(100,100,100,0.15)",color:STATUS_STYLE[row.status]?.color??"#9ca3af"}}>{row.status}</span>
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{background:STATUS_STYLE[row.status]?.bg??"rgba(100,100,100,0.15)",color:STATUS_STYLE[row.status]?.color??"#9ca3af"}}>{row.status}</span>
                       </div>
                       <ChevronRight className="h-4 w-4 shrink-0" style={{color:"var(--pos-muted-2)"}}/>
                     </button>
@@ -4093,7 +3821,7 @@ ${rows}
               <div className="flex-1 flex flex-col gap-2 overflow-hidden">
                 <div className="shrink-0 flex items-center gap-3 p-3 rounded-xl border" style={{background:"var(--pos-card)",borderColor:"var(--pos-border)"}}>
                   <div><p className="text-white font-bold text-sm font-mono">{returnSale.invoiceNumber}</p><p className="text-xs" style={{color:"var(--pos-muted)"}}>{formatSaleCustomerName(returnSale.customer)} · {new Date(returnSale.invoiceDate).toLocaleDateString()}</p></div>
-                  <div className="ml-auto text-right"><p className="text-white font-bold">LKR {formatNumber(returnSale.total)}</p><span className="text-[10px]" style={{color:STATUS_STYLE[returnSale.status]?.color??"#9ca3af"}}>{returnSale.status}</span></div>
+                  <div className="ml-auto text-right"><p className="text-white font-bold">LKR {formatNumber(returnSale.total)}</p><span className="text-[11px]" style={{color:STATUS_STYLE[returnSale.status]?.color??"#9ca3af"}}>{returnSale.status}</span></div>
                 </div>
                 <p className="text-xs font-semibold shrink-0" style={{color:"var(--pos-muted)"}}>SELECT ITEMS TO RETURN</p>
                 <div className="flex-1 overflow-y-auto space-y-1">
@@ -4105,7 +3833,7 @@ ${rows}
                         <button onClick={()=>setReturnItems(m=>{const n=new Map(m);const cur=n.get(it.variantId);if(cur){n.set(it.variantId,{...cur,qty:cur.qty>0?0:cur.maxQty});}return n;})} className="h-5 w-5 rounded border-2 flex items-center justify-center shrink-0 transition-all" style={{background:isSelected?"var(--pos-accent)":"transparent",borderColor:isSelected?"var(--pos-accent)":"var(--pos-border-strong)"}}>{isSelected&&<Check className="h-3 w-3 text-white"/>}</button>
                         <div className="flex-1 min-w-0">
                           <p className="text-white text-xs font-semibold truncate">{it.productName}</p>
-                          <p className="text-[10px] truncate" style={{color:"var(--pos-muted)"}}>{it.variantName} · SKU: {it.sku}</p>
+                          <p className="text-[11px] truncate" style={{color:"var(--pos-muted)"}}>{it.variantName} · SKU: {it.sku}</p>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <button onClick={()=>setReturnItems(m=>{const n=new Map(m);const cur=n.get(it.variantId);if(cur&&cur.qty>0)n.set(it.variantId,{...cur,qty:cur.qty-1});return n;})} className="h-6 w-6 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}}><Minus className="h-3 w-3 text-white"/></button>
@@ -4114,7 +3842,7 @@ ${rows}
                         </div>
                         <div className="text-right shrink-0 w-24">
                           <p className="text-white text-xs font-bold">LKR {formatNumber(it.unitPrice * (sel?.qty??0))}</p>
-                          <p className="text-[10px]" style={{color:"var(--pos-muted)"}}>of {it.quantity} · LKR {formatNumber(it.unitPrice)} ea</p>
+                          <p className="text-[11px]" style={{color:"var(--pos-muted)"}}>of {it.quantity} · LKR {formatNumber(it.unitPrice)} ea</p>
                         </div>
                       </div>
                     );
@@ -4156,13 +3884,13 @@ ${rows}
                         return(
                           <div key={p.variantId} className="flex items-center gap-2 p-2 rounded-lg border" style={{background:(ex?.qty??0)>0?"rgba(var(--pos-accent-rgb),0.12)":"var(--pos-card)",borderColor:(ex?.qty??0)>0?"var(--pos-accent)":"var(--pos-border)"}}>
                             <PosProductThumb url={p.imageUrl} name={p.productName} light={lightUi} className="h-8 w-8 rounded-lg shrink-0 overflow-hidden" fallbackBg={getCardBg(p.color, lightUi)} iconClassName="h-4 w-4" />
-                            <div className="flex-1 min-w-0"><p className="text-white text-[11px] font-semibold truncate">{p.productName}</p><p className="text-[10px] truncate" style={{color:"var(--pos-muted)"}}>{p.variantName} · {p.sku}</p></div>
+                            <div className="flex-1 min-w-0"><p className="text-white text-[11px] font-semibold truncate">{p.productName}</p><p className="text-[11px] truncate" style={{color:"var(--pos-muted)"}}>{p.variantName} · {p.sku}</p></div>
                             <div className="flex items-center gap-1 shrink-0">
                               <button onClick={()=>setExchangeItems(m=>{const n=new Map(m);const cur=n.get(p.variantId);if(cur&&cur.qty>0)n.set(p.variantId,{...cur,qty:cur.qty-1});return n;})} className="h-5 w-5 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}}><Minus className="h-2.5 w-2.5 text-white"/></button>
                               <span className="text-white text-xs font-bold w-4 text-center">{ex?.qty??0}</span>
                               <button onClick={()=>setExchangeItems(m=>{const n=new Map(m);const cur=n.get(p.variantId);n.set(p.variantId,{qty:(cur?.qty??0)+1,unitPrice:p.unitPrice,name:`${p.productName} ${p.variantName}`.trim(),maxQty:p.stock});return n;})} className="h-5 w-5 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}}><Plus className="h-2.5 w-2.5 text-white"/></button>
                             </div>
-                            <p className="text-[10px] font-bold shrink-0" style={{color:"var(--pos-price)"}}>LKR {formatNumber(p.unitPrice)}</p>
+                            <p className="text-[11px] font-bold shrink-0" style={{color:"var(--pos-price)"}}>LKR {formatNumber(p.unitPrice)}</p>
                           </div>
                         );
                       })}
@@ -4195,11 +3923,11 @@ ${rows}
                 <div className="mt-auto p-3 rounded-xl border" style={{background:"var(--pos-card)",borderColor:"var(--pos-border)"}}>
                   <p className="text-xs" style={{color:"var(--pos-muted)"}}>Items selected: {selectedItems.length}</p>
                   <p className="text-white font-bold text-lg mt-1">LKR {formatNumber(refundTotal)}</p>
-                  <p className="text-[10px]" style={{color:"var(--pos-muted)"}}>{returnType==="EXCHANGE"?"Return item value":"Refund amount"}</p>
+                  <p className="text-[11px]" style={{color:"var(--pos-muted)"}}>{returnType==="EXCHANGE"?"Return item value":"Refund amount"}</p>
                   {returnType==="EXCHANGE"&&(
                     <div className="mt-2 pt-2 border-t space-y-1" style={{borderColor:"var(--pos-border)"}}>
-                      <div className="flex justify-between text-[10px]" style={{color:"var(--pos-muted)"}}><span>Exchange</span><span>LKR {formatNumber(exchangeTotal)}</span></div>
-                      <div className="flex justify-between text-[10px]" style={{color:exchangeDue>0?"var(--pos-warn)":"var(--pos-success)"}}><span>{exchangeDue>0?"Customer Pays":"Refund"}</span><span>LKR {formatNumber(exchangeDue>0?exchangeDue:netRefund)}</span></div>
+                      <div className="flex justify-between text-[11px]" style={{color:"var(--pos-muted)"}}><span>Exchange</span><span>LKR {formatNumber(exchangeTotal)}</span></div>
+                      <div className="flex justify-between text-[11px]" style={{color:exchangeDue>0?"var(--pos-warn)":"var(--pos-success)"}}><span>{exchangeDue>0?"Customer Pays":"Refund"}</span><span>LKR {formatNumber(exchangeDue>0?exchangeDue:netRefund)}</span></div>
                     </div>
                   )}
                 </div>
@@ -4215,10 +3943,10 @@ ${rows}
                 <p className="text-xs font-semibold mb-3" style={{color:"var(--pos-muted)"}}>RETURN SUMMARY</p>
                 <div className="grid grid-cols-2 gap-2 mb-3">
                   {[{l:"Original Invoice",v:returnSale.invoiceNumber},{l:"Customer",v:formatSaleCustomerName(returnSale.customer)},{l:"Type",v:returnType==="EXCHANGE"?"Exchange":"Refund"},{l:"Reason",v:REASONS.find(r=>r.v===returnReason)?.l??returnReason},{l:"Restock Items",v:returnRestock?"Yes":"No"},...(returnType==="EXCHANGE"?[{l:exchangeDue>0?"Customer Pays":"Refund",v:`LKR ${formatNumber(exchangeDue>0?exchangeDue:netRefund)}`}]:[])].map(f=>(
-                    <div key={f.l}><p className="text-[10px]" style={{color:"var(--pos-muted)"}}>{f.l}</p><p className="text-white text-xs font-semibold mt-0.5" style={f.l==="Customer Pays"?{color:"var(--pos-warn)"}:f.l==="Refund"?{color:"var(--pos-success)"}:{}}>{f.v}</p></div>
+                    <div key={f.l}><p className="text-[11px]" style={{color:"var(--pos-muted)"}}>{f.l}</p><p className="text-white text-xs font-semibold mt-0.5" style={f.l==="Customer Pays"?{color:"var(--pos-warn)"}:f.l==="Refund"?{color:"var(--pos-success)"}:{}}>{f.v}</p></div>
                   ))}
                 </div>
-                {returnNotes&&<div className="mt-2"><p className="text-[10px]" style={{color:"var(--pos-muted)"}}>Notes</p><p className="text-white text-xs mt-0.5">{returnNotes}</p></div>}
+                {returnNotes&&<div className="mt-2"><p className="text-[11px]" style={{color:"var(--pos-muted)"}}>Notes</p><p className="text-white text-xs mt-0.5">{returnNotes}</p></div>}
               </div>
               <p className="text-xs font-semibold" style={{color:"var(--pos-muted)"}}>ITEMS BEING RETURNED</p>
               <div className="space-y-1">
@@ -4274,7 +4002,7 @@ ${rows}
                 <div>
                   <p className="text-xs" style={{color:exchangeDue>0?"var(--pos-warn)":"var(--pos-success)"}}>{exchangeDue>0?"Customer Pays Balance":"Total Refund Amount"}</p>
                   <p className="text-2xl font-bold text-white mt-0.5">LKR {formatNumber(exchangeDue>0?exchangeDue:netRefund)}</p>
-                  {returnType==="EXCHANGE"&&<p className="text-[10px] mt-1" style={{color:"var(--pos-muted)"}}>Returned LKR {formatNumber(refundTotal)} - Exchange LKR {formatNumber(exchangeTotal)}</p>}
+                  {returnType==="EXCHANGE"&&<p className="text-[11px] mt-1" style={{color:"var(--pos-muted)"}}>Returned LKR {formatNumber(refundTotal)} - Exchange LKR {formatNumber(exchangeTotal)}</p>}
                 </div>
                 <button onClick={submitReturn} disabled={returnSubmitting} className="flex items-center gap-2 px-5 h-11 rounded-xl text-sm font-bold text-white transition-all hover:opacity-90 disabled:opacity-50" style={{background:"var(--pos-success-grad)"}}>{returnSubmitting?<Loader2 className="h-4 w-4 animate-spin"/>:<Check className="h-4 w-4"/>}Confirm {returnType==="EXCHANGE"?"Exchange":"Return"}</button>
               </div>
@@ -4410,7 +4138,7 @@ ${rows}
                     }}
                   >
                     {p.label}
-                    <span className="block text-[10px] font-mono opacity-70">{p.px}px</span>
+                    <span className="block text-[11px] font-mono opacity-70">{p.px}px</span>
                   </button>
                 );
               })}
@@ -4452,7 +4180,7 @@ ${rows}
                     }}
                   >
                     {p.label}
-                    <span className="block text-[10px] font-mono opacity-70">{p.min}px</span>
+                    <span className="block text-[11px] font-mono opacity-70">{p.min}px</span>
                   </button>
                 );
               })}
@@ -4547,7 +4275,7 @@ ${rows}
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold text-white">{row.label}</span>
                     <span className="block text-[11px]" style={{ color: "var(--pos-muted)" }}>{row.hint}</span>
-                    <span className="block text-[10px] font-mono mt-0.5" style={{ color: "var(--pos-text-soft)" }}>{posColors[row.key]}</span>
+                    <span className="block text-[11px] font-mono mt-0.5" style={{ color: "var(--pos-text-soft)" }}>{posColors[row.key]}</span>
                   </span>
                 </label>
               ))}
@@ -4597,7 +4325,7 @@ ${rows}
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-white">{row.label}</span>
                     <span className="block text-[11px]" style={{ color: "var(--pos-muted)" }}>{row.hint}</span>
-                    <span className="block text-[10px] font-mono mt-0.5" style={{ color: "var(--pos-text-soft)" }}>
+                    <span className="block text-[11px] font-mono mt-0.5" style={{ color: "var(--pos-text-soft)" }}>
                       {posColors[row.key] || "auto"}
                     </span>
                   </span>
@@ -4928,6 +4656,22 @@ ${rows}
             </PosNavPopup>
           );
         })()}
+        {reasonDialogs}
+        {voidTarget && (
+          <PosVoidBillModal
+            key={voidTarget.id}
+            saleId={voidTarget.id}
+            invoiceNumber={voidTarget.invoiceNumber}
+            customerName={voidTarget.customerName}
+            clientRequestId={(() => {
+              let k = voidKeysRef.current.get(voidTarget.id);
+              if (!k) { k = newClientRequestId(); voidKeysRef.current.set(voidTarget.id, k); }
+              return k;
+            })()}
+            onClose={() => setVoidTarget(null)}
+            onVoided={() => { voidKeysRef.current.delete(voidTarget.id); void loadOrders(); }}
+          />
+        )}
         {showQuickExpense && (
           <PosQuickExpensePanel
             onBack={() => setShowQuickExpense(false)}
@@ -4944,7 +4688,7 @@ ${rows}
 
         {/* PIN LOCK SCREEN */}
         {pinLocked&&(
-          <div className="fixed inset-0 z-[150] flex flex-col items-center justify-center gap-8" style={{background:"var(--pos-pin-bg)"}}>
+          <div role="dialog" aria-modal="true" aria-label="Switch cashier" className="fixed inset-0 z-[150] flex flex-col items-center justify-center gap-8" style={{background:"var(--pos-pin-bg)"}}>
             <div className="flex flex-col items-center gap-2">
               <div className="h-16 w-16 rounded-2xl flex items-center justify-center mb-1" data-pos-on-accent="" style={{background:"var(--pos-accent-grad)"}}><Lock className="h-8 w-8 text-white"/></div>
               <h2 className="font-bold text-2xl" style={{color:"var(--pos-text)"}}>Switch cashier</h2>
@@ -5012,7 +4756,7 @@ ${rows}
         {/* TOP BAR */}
         <div className="pos-topbar flex h-12 items-center gap-3 px-4 shrink-0 border-b min-w-0" style={{background:"var(--pos-panel)",borderColor:"var(--pos-border)"}}>
           <div className="flex items-center gap-2.5 shrink-0">
-            <button onClick={closePos} title="Exit POS" className="p-1.5 rounded-lg hover:bg-white/10 transition-colors"><Menu className="h-4 w-4 text-white/60"/></button>
+            <button onClick={closePos} title="Exit POS" className="p-1.5 rounded-lg hover:bg-white/10 transition-colors" aria-label="Exit POS"><Menu className="h-4 w-4 text-white/60"/></button>
             <button
               type="button"
               onClick={toggleSidebar}
@@ -5022,7 +4766,7 @@ ${rows}
             >
               {sidebarHidden ? <PanelLeft className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
-            <p className="pos-tb-label text-[10px] leading-none font-semibold tracking-wide" style={{color:"var(--pos-muted)"}}>POS Terminal</p>
+            <p className="pos-tb-label text-[11px] leading-none font-semibold tracking-wide" style={{color:"var(--pos-muted)"}}>POS Terminal</p>
           </div>
           <div className="pos-topbar-search flex-1 relative mx-2 max-w-xl" style={{ minWidth: "14rem" }}>
             <Scan className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4" style={{color:"var(--pos-muted)"}}/>
@@ -5037,7 +4781,7 @@ ${rows}
               className="pos-input w-full pl-9 pr-16 h-9 text-sm rounded-xl outline-none"
               style={{background:"var(--pos-input)",border:"1px solid var(--pos-border)",color:"var(--pos-text)"}}
             />
-            <kbd className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono rounded px-1.5 py-0.5" style={{background:"var(--pos-kbd)",color:"var(--pos-muted)"}}>F2</kbd>
+            <kbd className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono rounded px-1.5 py-0.5" style={{background:"var(--pos-kbd)",color:"var(--pos-muted)"}}>F2</kbd>
           </div>
           <div className="pos-topbar-actions flex items-center gap-2 shrink-0">
             {([
@@ -5059,7 +4803,7 @@ ${rows}
                 style={posToolbarBtnStyle(btn.id, uiMode, active)}
                 title={btn.id === "customer" ? (customer ? `${workspace.customerLabel}: ${customer.name}` : "Walk-In Customer") : btn.id === "reload" ? "Reload / Recharge (L)" : undefined}
               >
-                <btn.icon className="h-3.5 w-3.5 shrink-0"/>{btn.id === "customer" ? <span className="truncate">{btn.label}</span> : <span className="pos-tb-label">{btn.label}</span>}{btn.key&&<span className="pos-tb-key text-[10px] font-mono opacity-70 ml-0.5 shrink-0">{btn.key}</span>}
+                <btn.icon className="h-3.5 w-3.5 shrink-0"/>{btn.id === "customer" ? <span className="truncate">{btn.label}</span> : <span className="pos-tb-label">{btn.label}</span>}{btn.key&&<span className="pos-tb-key text-[11px] font-mono opacity-70 ml-0.5 shrink-0">{btn.key}</span>}
               </button>
             );})}
           </div>
@@ -5139,7 +4883,7 @@ ${rows}
               <div className="h-8 w-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0" style={{background:"var(--pos-accent-grad)"}}>{(activeCashier?.name ?? user?.name)?.[0]??"A"}</div>
               <div className="pos-tb-user">
                 <p className="text-xs font-semibold leading-tight" style={{ color: "var(--pos-text)" }}>{activeCashier?.name ?? user?.name ?? "Admin"}</p>
-                <p className="text-[10px] leading-none" style={{color:"var(--pos-muted)"}}>
+                <p className="text-[11px] leading-none" style={{color:"var(--pos-muted)"}}>
                   {activeCashier ? "Active cashier" : formatUserRole(user?.role)}
                 </p>
               </div>
@@ -5163,14 +4907,14 @@ ${rows}
           {!sidebarHidden ? (
           <div className="pos-sidebar-panel w-44 flex flex-col shrink-0 border-r" style={{background:"var(--pos-panel)",borderColor:"var(--pos-border)"}}>
             <div className="flex items-center justify-between px-2 pt-2 pb-1 shrink-0">
-              <span className="text-[10px] font-semibold uppercase tracking-wide px-1" style={{ color: "var(--pos-muted-2)" }}>Menu</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wide px-1" style={{ color: "var(--pos-muted-2)" }}>Menu</span>
               <button
                 type="button"
                 onClick={toggleSidebar}
                 title="Hide sidebar"
                 className="p-1 rounded-lg hover:bg-white/10 transition-colors"
                 style={{ color: "var(--pos-muted)" }}
-              >
+               aria-label="Hide sidebar">
                 <ChevronLeft className="h-4 w-4" />
               </button>
             </div>
@@ -5194,7 +4938,7 @@ ${rows}
                         {showQuickProduct && <div className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r-full" style={{ background: "var(--pos-accent)" }} />}
                         <PackagePlus className="h-4 w-4 shrink-0" style={{ color: showQuickProduct ? "var(--pos-accent)" : "var(--pos-muted)" }} />
                         New Product
-                        <span className="ml-auto text-[9px] opacity-40 font-mono">Q</span>
+                        <span className="ml-auto text-[11px] opacity-40 font-mono">Q</span>
                       </button>
                       {demoItem && (
                         <button
@@ -5210,7 +4954,7 @@ ${rows}
                           {showDemoProduct && <div className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r-full" style={{ background: "var(--pos-success)" }} />}
                           <Sparkles className="h-4 w-4 shrink-0" style={{ color: showDemoProduct ? "var(--pos-success)" : "var(--pos-muted)" }} />
                           Demo Product
-                          <span className="ml-auto text-[9px] opacity-40 font-mono">Y</span>
+                          <span className="ml-auto text-[11px] opacity-40 font-mono">Y</span>
                         </button>
                       )}
                     </React.Fragment>
@@ -5223,18 +4967,18 @@ ${rows}
                     {active&&<div className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r-full" style={{background:"var(--pos-accent)"}}/>}
                     <item.icon className="h-4 w-4 shrink-0" style={{color:active?"var(--pos-accent)":"var(--pos-muted)"}}/>
                     {item.label}
-                    {item.id==="products"&&itemCount()>0&&<span className="ml-auto text-[10px] font-bold rounded-full px-1.5 py-0.5 leading-none" style={{background:"var(--pos-accent)",color:"#fff"}}>{itemCount()}</span>}
-                    {item.id==="hold-bills"&&serverHeldBills.length>0&&<span className="ml-auto text-[10px] font-bold rounded-full px-1.5 py-0.5 leading-none" style={{background:"#c026d3",color:"#fff"}}>{serverHeldBills.length}</span>}
-                    {item.id==="reload"&&<span className="ml-auto text-[9px] opacity-40 font-mono">L</span>}
-                    {shortcutIdx>=0&&shortcutIdx<9&&item.id!=="reload"&&!(item.id==="products"&&itemCount()>0)&&!(item.id==="hold-bills"&&serverHeldBills.length>0)&&<span className="ml-auto text-[9px] opacity-40 font-mono">Alt+{shortcutIdx+1}</span>}
+                    {item.id==="products"&&itemCount()>0&&<span className="ml-auto text-[11px] font-bold rounded-full px-1.5 py-0.5 leading-none" style={{background:"var(--pos-accent)",color:"#fff"}}>{itemCount()}</span>}
+                    {item.id==="hold-bills"&&serverHeldBills.length>0&&<span className="ml-auto text-[11px] font-bold rounded-full px-1.5 py-0.5 leading-none" style={{background:"#c026d3",color:"#fff"}}>{serverHeldBills.length}</span>}
+                    {item.id==="reload"&&<span className="ml-auto text-[11px] opacity-40 font-mono">L</span>}
+                    {shortcutIdx>=0&&shortcutIdx<9&&item.id!=="reload"&&!(item.id==="products"&&itemCount()>0)&&!(item.id==="hold-bills"&&serverHeldBills.length>0)&&<span className="ml-auto text-[11px] opacity-40 font-mono">Alt+{shortcutIdx+1}</span>}
                   </button>
                 );
               })}
             </nav>
             <div className="pos-sidebar-sales mx-2 mb-2 p-3 rounded-xl overflow-hidden shrink-0 border" style={{background:"var(--pos-sales-bg)",borderColor:isPosLight?"var(--pos-border)":"transparent"}}>
-              <p className="text-[10px] font-semibold uppercase tracking-wide mb-1" style={{color:"var(--pos-sales-muted)"}}>Today Sales</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wide mb-1" style={{color:"var(--pos-sales-muted)"}}>Today Sales</p>
               <p className="font-bold text-lg leading-tight" style={{color:"var(--pos-sales-fg)"}}>LKR {formatNumber(todayStats.sales)}</p>
-              <div className="mt-1.5 space-y-0.5 text-[10px]" style={{color:"var(--pos-sales-muted)"}}>
+              <div className="mt-1.5 space-y-0.5 text-[11px]" style={{color:"var(--pos-sales-muted)"}}>
                 <p>{todayStats.orders} Total Orders · {todayStats.items} Daily Items</p>
                 {todayStats.byCounter.map((counter) => (
                   <p key={counter.code}>
@@ -5250,7 +4994,7 @@ ${rows}
               <Banknote className="h-3.5 w-3.5"/>No sale (open drawer)
             </button>
             <button onClick={() => { void lockCashier(); }} className="flex items-center gap-2 mx-2 mb-2 px-3 py-2 rounded-xl text-xs font-medium transition-all hover:bg-white/10" style={{background:isPosLight?"var(--pos-input)":"rgba(255,255,255,0.05)",color:"var(--pos-muted)"}}>
-              <Lock className="h-3.5 w-3.5"/>Lock Screen<span className="ml-auto text-[10px] opacity-50 font-mono">F12</span>
+              <Lock className="h-3.5 w-3.5"/>Lock Screen<span className="ml-auto text-[11px] opacity-50 font-mono">F12</span>
             </button>
           </div>
           ) : (
@@ -5261,7 +5005,7 @@ ${rows}
               title="Show sidebar"
               className="p-1.5 rounded-lg hover:bg-white/10 transition-colors"
               style={{ color: "var(--pos-muted)" }}
-            >
+             aria-label="Show sidebar">
               <ChevronRight className="h-4 w-4" />
             </button>
             <button
@@ -5270,7 +5014,7 @@ ${rows}
               title="Lock Screen (F12)"
               className="p-1.5 rounded-lg hover:bg-white/10 transition-colors"
               style={{ color: "var(--pos-muted)" }}
-            >
+             aria-label="Lock Screen">
               <Lock className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -5396,7 +5140,7 @@ ${rows}
         </PosLayoutShell>
 
         {checkoutOpen && (
-              <div className="fixed inset-0 z-[115] flex items-center justify-center p-2 sm:p-4" style={{background:"rgba(0,0,0,0.72)"}} onClick={() => !checkoutLoading && setCheckoutOpen(false)}>
+              <div role="dialog" aria-modal="true" aria-label="Checkout" className="fixed inset-0 z-[115] flex items-center justify-center p-2 sm:p-4" style={{background:"rgba(0,0,0,0.72)"}} onClick={() => !checkoutLoading && setCheckoutOpen(false)}>
               <div
                 className={cn(
                   "pos-checkout w-full max-h-[96vh] overflow-hidden rounded-2xl shadow-2xl flex flex-col",
@@ -5414,7 +5158,7 @@ ${rows}
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="text-right hidden sm:block">
-                      <p className="text-[10px] uppercase tracking-wide font-bold" style={{color:"var(--pos-text-soft)"}}>Pay</p>
+                      <p className="text-[11px] uppercase tracking-wide font-bold" style={{color:"var(--pos-text-soft)"}}>Pay</p>
                       <p className="pos-checkout-pay-total text-lg font-bold tabular-nums leading-none" data-pos-price="" style={{color:"var(--pos-price)"}}>LKR {formatNumber(totalAmt)}</p>
                     </div>
                     <button type="button" disabled={checkoutLoading} onClick={() => setCheckoutOpen(false)} className="p-1.5 rounded-lg hover:bg-white/10">
@@ -5529,7 +5273,7 @@ ${rows}
                       </button>
                     </div>
                     {pendingDiscountApproval && (
-                      <p className="text-[10px] flex items-center gap-1" style={{ color: "var(--pos-warn-soft)" }}>
+                      <p className="text-[11px] flex items-center gap-1" style={{ color: "var(--pos-warn-soft)" }}>
                         <Clock className="h-3 w-3 shrink-0" />
                         {pendingDiscountApproval.type === "percentage"
                           ? `${pendingDiscountApproval.value}%`
@@ -5538,7 +5282,7 @@ ${rows}
                       </p>
                     )}
                     {!adminBypass && !pendingDiscountApproval && (
-                      <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+                      <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                         Over {DISCOUNT_APPROVAL_THRESHOLD_PCT}% of subtotal needs manager approval
                       </p>
                     )}
@@ -5549,7 +5293,7 @@ ${rows}
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-white">Tax</p>
-                          <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+                          <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                             {taxEnabled ? `${taxRate}% on bill` : "Off"}
                           </p>
                         </div>
@@ -5571,7 +5315,7 @@ ${rows}
                               key={r}
                               type="button"
                               onClick={() => { writePosSavedTaxRate(r); setTaxRate(r); }}
-                              className="rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors"
+                              className="rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors"
                               style={{
                                 background: taxRate === r ? "var(--pos-accent)" : "var(--pos-panel)",
                                 color: taxRate === r ? "#fff" : "var(--pos-muted)",
@@ -5588,7 +5332,7 @@ ${rows}
                         <MessageCircle className="h-4 w-4 shrink-0" style={{ color: waBillEnabled ? "var(--pos-success)" : "var(--pos-muted)" }} />
                         <div>
                           <p className="text-sm font-semibold text-white">WhatsApp</p>
-                          <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+                          <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                             {waBillEnabled ? "Auto send after sale" : "Off"}
                           </p>
                         </div>
@@ -5628,7 +5372,7 @@ ${rows}
                 />
                 {showLoyalty && customer && (
                   <div className="px-3 py-2 shrink-0">
-                    <label className="text-[10px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: "var(--pos-muted)" }}>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: "var(--pos-muted)" }}>
                       Redeem loyalty points ({customer.loyaltyPoints} available · LKR 0.10/pt)
                     </label>
                     <div className="flex gap-2">
@@ -5648,7 +5392,7 @@ ${rows}
                       <button
                         type="button"
                         onClick={() => setLoyaltyPoints(Math.min(customer.loyaltyPoints, Math.floor(amountBeforeLoyalty / 0.1)))}
-                        className="px-2.5 h-8 rounded-lg text-[10px] font-bold text-white whitespace-nowrap"
+                        className="px-2.5 h-8 rounded-lg text-[11px] font-bold text-white whitespace-nowrap"
                         style={{ background: "var(--pos-input)" }}
                       >
                         Max
@@ -5678,7 +5422,7 @@ ${rows}
                       }}
                       {...(active ? { "data-pos-on-accent": "" } : {})}
                       className={cn(
-                        "pos-checkout-method-btn flex-1 min-w-[4.5rem] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] sm:text-xs font-bold transition-all hover:opacity-95",
+                        "pos-checkout-method-btn flex-1 min-w-[4.5rem] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all hover:opacity-95",
                         "pos-cta",
                         touchMode ? "py-2.5" : "py-2",
                         active && "pos-checkout-method-btn-active",
@@ -5694,7 +5438,7 @@ ${rows}
                         style={{ color: "#ffffff", stroke: "currentColor" }}
                       />
                       <span style={{ color: "#ffffff" }}>{label}</span>
-                      <span className="text-[9px] font-mono opacity-80" style={{ color: "#ffffff" }}>
+                      <span className="text-[11px] font-mono opacity-80" style={{ color: "#ffffff" }}>
                         {idx + 1}
                       </span>
                     </button>
@@ -5724,7 +5468,7 @@ ${rows}
                 )}
                 {activePayment==="CARD"&&(
                   <div className="mx-3 mt-2 space-y-1">
-                    <label className="text-[10px] font-semibold uppercase tracking-wide block" style={{color:"var(--pos-muted)"}}>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide block" style={{color:"var(--pos-muted)"}}>
                       Card last 4 digits <span style={{color:"var(--pos-warn-soft)"}}>*</span>
                     </label>
                     <input
@@ -5753,7 +5497,7 @@ ${rows}
                 )}
                 {(activePayment==="BANK_TRANSFER"||activePayment==="QR")&&(
                   <div className="mx-3 mt-2 space-y-1">
-                    <label className="text-[10px] font-semibold uppercase tracking-wide block" style={{color:"var(--pos-muted)"}}>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide block" style={{color:"var(--pos-muted)"}}>
                       {activePayment === "QR" ? "QR paid into bank account" : "Transfer received in bank account"}
                     </label>
                     <select
@@ -5809,7 +5553,7 @@ ${rows}
                           : "Cash Received (LKR)"}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[10px] font-mono font-semibold" style={{ color: "var(--pos-text-soft)" }}>F9</span>
+                        <span className="text-[11px] font-mono font-semibold" style={{ color: "var(--pos-text-soft)" }}>F9</span>
                         <button type="button" onClick={()=>{setNumpad("");setPartialPayAmount("");}} className="p-1 rounded-lg hover:bg-white/10" aria-label="Clear amount"><X className="h-4 w-4" style={{color:"var(--pos-muted)"}}/></button>
                       </div>
                     </div>
@@ -5833,7 +5577,7 @@ ${rows}
                       }}
                     />
                     {activePayment === "CASH" && !(parseFloat(numpad) > 0) && (
-                      <p className="text-[10px] mb-2 px-1 font-semibold" style={{ color: "#f87171" }}>
+                      <p className="text-[11px] mb-2 px-1 font-semibold" style={{ color: "#f87171" }}>
                         Enter cash received before confirming
                       </p>
                     )}
@@ -5887,7 +5631,7 @@ ${rows}
                           <span style={{ color: "var(--pos-muted)" }}>Outstanding credit</span>
                           <span className="font-bold tabular-nums" style={{ color: "var(--pos-warn-soft)" }}>LKR {formatNumber(customer.outstandingBalance ?? 0)}</span>
                         </div>
-                        <p className="text-[10px] text-center pt-1" style={{ color: "var(--pos-muted)" }}>
+                        <p className="text-[11px] text-center pt-1" style={{ color: "var(--pos-muted)" }}>
                           Wallet funds are applied first; only the remaining amount uses available customer credit.
                         </p>
                       </div>
@@ -5993,9 +5737,9 @@ ${rows}
                     background: isPosLight ? "#334155" : "var(--pos-input)",
                     color: "#ffffff",
                     border: "1px solid var(--pos-border)",
-                  }} title="Print (F10)"><Printer className="h-5 w-5" style={{color: "#ffffff"}} strokeWidth={2.25}/></button>
+                  }} title="Print (F10)" aria-label="Print"><Printer className="h-5 w-5" style={{color: "#ffffff"}} strokeWidth={2.25}/></button>
                 </div>
-                <p className="px-4 pb-3 text-[10px] text-center shrink-0" style={{ color: "var(--pos-muted)" }}>
+                <p className="px-4 pb-3 text-[11px] text-center shrink-0" style={{ color: "var(--pos-muted)" }}>
                   ← → / Tab method · 1–5 pick · / coupon · L partial · Shift+S split · Ctrl+1 exact · Ctrl+2–4 notes · F9 confirm · Esc close
                 </p>
                 </div>
@@ -6129,7 +5873,7 @@ ${rows}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
             {[{ label: "Shift Sales", value: `LKR ${formatNumber(todayStats.sales)}`, color: "var(--pos-accent)", short: "Sales" }, { label: "Orders", value: String(todayStats.orders), short: "Ord" }, { label: "Items Sold", value: String(todayStats.items), short: "Items" }, { label: "Avg. Bill", value: todayStats.orders > 0 ? `LKR ${formatNumber(todayStats.sales / todayStats.orders)}` : "LKR 0.00", short: "Avg" }].map((s) => (
               <div key={s.label} className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[10px] sm:text-xs font-medium whitespace-nowrap" style={{ color: "var(--pos-muted-2)" }}>
+                <span className="text-[11px] sm:text-xs font-medium whitespace-nowrap" style={{ color: "var(--pos-muted-2)" }}>
                   <span className="sm:hidden">{s.short}</span>
                   <span className="hidden sm:inline">{s.label}</span>
                 </span>
@@ -6147,7 +5891,7 @@ ${rows}
                 }}
               >
                 <Banknote className="h-3.5 w-3.5 shrink-0" style={{ color: "#ffffff" }} strokeWidth={2.25} />
-                <span className="text-[10px] sm:text-xs font-medium hidden md:inline" style={{ color: "#ffffff" }}>
+                <span className="text-[11px] sm:text-xs font-medium hidden md:inline" style={{ color: "#ffffff" }}>
                   <span className="lg:hidden">Drawer</span>
                   <span className="hidden lg:inline">In drawer</span>
                 </span>
@@ -6168,7 +5912,7 @@ ${rows}
                   <div className={cn("h-2 w-2 rounded-full shrink-0", scannerActive && "animate-pulse")} style={{ background: scannerActive ? "#4ade80" : "var(--pos-muted-2)" }} />
                   <Scan className="h-3.5 w-3.5 shrink-0" />
                   <span className="text-xs font-semibold hidden xl:inline whitespace-nowrap">Barcode Scanner</span>
-                  <span className="text-[10px] sm:text-xs truncate" style={{ color: "var(--pos-muted)" }}>{scannerDetail}</span>
+                  <span className="text-[11px] sm:text-xs truncate" style={{ color: "var(--pos-muted)" }}>{scannerDetail}</span>
                 </div>
               );
             })()}
@@ -6176,13 +5920,13 @@ ${rows}
             <div className="flex items-center gap-1.5 shrink-0 max-w-[160px] lg:max-w-none" style={{ color: printerStatus.color }} title={`${printerStatus.label} · ${printerStatus.detail}`}>
               <Printer className="h-3.5 w-3.5 shrink-0" />
               <span className="text-xs font-semibold hidden lg:inline whitespace-nowrap">{printerStatus.label}</span>
-              <span className="text-[10px] sm:text-xs truncate hidden sm:inline" style={{ color: "var(--pos-muted)" }}>{printerStatus.detail}</span>
+              <span className="text-[11px] sm:text-xs truncate hidden sm:inline" style={{ color: "var(--pos-muted)" }}>{printerStatus.detail}</span>
             </div>
             <div className="h-4 w-px shrink-0 hidden md:block" style={{ background: "var(--pos-border)" }} />
             <div className="text-xs sm:text-sm font-mono font-bold text-white shrink-0 whitespace-nowrap">
               {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true })}
             </div>
-            <div className="text-[10px] sm:text-xs shrink-0 whitespace-nowrap hidden md:block" style={{ color: "var(--pos-muted)" }}>
+            <div className="text-[11px] sm:text-xs shrink-0 whitespace-nowrap hidden md:block" style={{ color: "var(--pos-muted)" }}>
               {now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" })}
             </div>
             <div className="h-4 w-px shrink-0 hidden sm:block" style={{ background: "var(--pos-border)" }} />
@@ -6215,7 +5959,7 @@ ${rows}
                   color: isPosLight ? "#ffffff" : "#ef4444",
                   border: `1px solid ${isPosLight ? "#B91C1C" : "rgba(239,68,68,0.3)"}`,
                 }}
-              >
+               aria-label="Day End">
                 {dayEndLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <TrendingUp className="h-3.5 w-3.5" />}
                 <span className="hidden sm:inline">Day End</span>
               </button>
@@ -6274,7 +6018,7 @@ ${rows}
 
         {/* DAY END MODAL */}
         <AnimatePresence>{showDayEnd&&dayEndSummary&&(
-          <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[110] flex items-center justify-center p-4" style={{background:"rgba(0,0,0,0.75)"}}>
+          <motion.div role="dialog" aria-modal="true" aria-label="Day end summary" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[110] flex items-center justify-center p-4" style={{background:"rgba(0,0,0,0.75)"}}>
             <motion.div initial={{scale:0.9,y:16}} animate={{scale:1,y:0}} exit={{scale:0.9,y:16}} className="rounded-2xl overflow-hidden border shadow-2xl w-full max-w-md" style={{background:"var(--pos-panel)",borderColor:"var(--pos-border)"}}>
               <div className="p-5 text-white text-center" data-pos-on-accent="" style={{background:"var(--pos-accent-grad)",color:"#ffffff"}}>
                 <div className="h-12 w-12 rounded-full flex items-center justify-center mx-auto mb-2" style={{background:"rgba(255,255,255,0.2)"}}><TrendingUp className="h-6 w-6"/></div>
@@ -6288,7 +6032,7 @@ ${rows}
                       <Banknote className="h-4 w-4" style={{color:"var(--pos-success)"}}/>
                       <p className="text-xs font-bold" style={{color:"var(--pos-success)"}}>Cash Drawer</p>
                       {dayEndSummary.cash.shiftOpen && (
-                        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full" style={{background:"rgba(16,185,129,0.2)",color:"var(--pos-success-soft)"}}>Shift open</span>
+                        <span className="ml-auto text-[11px] px-1.5 py-0.5 rounded-full" style={{background:"rgba(16,185,129,0.2)",color:"var(--pos-success-soft)"}}>Shift open</span>
                       )}
                     </div>
                     {[
@@ -6326,7 +6070,7 @@ ${rows}
                     { label: "Supplier paid", val: dayEndSummary.supplierPayments ?? 0, color: "#ef4444" },
                   ].map((r) => (
                     <div key={r.label} className="rounded-lg p-2.5 text-center" style={{ background: "var(--pos-card)", border: "1px solid var(--pos-border)" }}>
-                      <p className="text-[9px] uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>{r.label}</p>
+                      <p className="text-[11px] uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>{r.label}</p>
                       <p className="text-xs font-bold tabular-nums mt-1" style={{ color: r.color }}>LKR {formatNumber(r.val)}</p>
                     </div>
                   ))}
@@ -6382,68 +6126,23 @@ ${rows}
         {/* CUSTOMER SEARCH — now inline dropdown in cart panel */}
 
         {/* HELD BILLS MODAL */}
-        <AnimatePresence>{showHeldBills&&(
-          <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[110] flex items-center justify-center p-4" style={{background:"rgba(0,0,0,0.7)"}} onClick={()=>setShowHeldBills(false)}>
-            <motion.div initial={{scale:0.95,y:12}} animate={{scale:1,y:0}} exit={{scale:0.95,y:12}} onClick={e=>e.stopPropagation()} className="rounded-2xl border shadow-2xl w-full max-w-3xl overflow-hidden max-h-[85vh] flex flex-col" style={{background:"var(--pos-panel)",borderColor:"var(--pos-border)"}}>
-              <div className="flex items-center justify-between p-4 border-b shrink-0" style={{borderColor:"var(--pos-border)"}}>
-                <div className="flex items-center gap-2">
-                  <PauseCircle className="h-4 w-4" style={{color:"var(--pos-warn)"}}/>
-                  <h2 className="text-white font-bold text-sm">Held Bills ({serverHeldBills.length})</h2>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button onClick={()=>void loadHeldBills()} className="h-8 px-3 rounded-lg text-xs font-semibold border" style={{borderColor:"var(--pos-border)",color:"var(--pos-muted)"}}>
-                    <RefreshCw className={cn("h-3.5 w-3.5 inline mr-1",holdsLoading&&"animate-spin")}/>Refresh
-                  </button>
-                  <button onClick={()=>{if(items.length>0){void handleHoldBill();setShowHeldBills(false);}else toast.info("Cart is empty");}} className="h-8 px-3 rounded-lg text-xs font-bold text-white" style={{background:"var(--pos-accent)"}}>
-                    Hold current
-                  </button>
-                  <button onClick={()=>setShowHeldBills(false)} className="p-1.5 rounded-lg hover:bg-white/10"><X className="h-4 w-4" style={{color:"var(--pos-muted)"}}/></button>
-                </div>
-              </div>
-              <div className="flex-1 overflow-y-auto p-4">
-                {holdsLoading?(<LoadingCenter size={88} />):serverHeldBills.length===0?(
-                  <div className="flex flex-col items-center justify-center py-12" style={{color:"var(--pos-muted-2)"}}>
-                    <PauseCircle className="h-12 w-12 mb-2 opacity-20"/>
-                    <p className="text-sm">No bills on hold</p>
-                    <p className="text-xs mt-1">Press F3 to hold the current cart</p>
-                  </div>
-                ):(
-                  <div className="grid gap-3" style={{gridTemplateColumns:"repeat(auto-fill,minmax(260px,1fr))"}}>
-                    {serverHeldBills.map((bill,idx)=>{
-                      const billItems = bill.data?.items ?? [];
-                      const billTotal = billItems.reduce((a,i)=>a+i.unitPrice*i.quantity,0);
-                      const kbFocus = focusedHeldIdx === idx;
-                      return (
-                        <div key={bill.id} className="rounded-xl border p-3 flex flex-col gap-2" style={{background:"var(--pos-card)",borderColor:kbFocus?"var(--pos-accent)":"var(--pos-border)",boxShadow:kbFocus?"0 0 0 2px rgba(var(--pos-accent-rgb),0.35)":"none"}}>
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <p className="text-white text-xs font-bold">{bill.label ?? `Bill #${serverHeldBills.length-idx}`}</p>
-                              <p className="text-[10px]" style={{color:"var(--pos-muted)"}}>{new Date(bill.createdAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} · {billItems.length} item(s)</p>
-                            </div>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{background:"var(--pos-warn-bg)",color:"var(--pos-warn)"}}>Reserved</span>
-                          </div>
-                          {bill.data?.customer&&<div className="flex items-center gap-2 px-2 py-1 rounded-lg" style={{background:"rgba(var(--pos-accent-rgb),0.1)"}}><User className="h-3 w-3" style={{color:"var(--pos-accent)"}}/><span className="text-xs text-white">{bill.data.customer.name}</span></div>}
-                          <div className="space-y-0.5">{billItems.slice(0,3).map(i=><div key={i.variantId} className="flex justify-between text-[10px]"><span className="truncate flex-1 mr-2" style={{color:"var(--pos-text-secondary)"}}>{i.productName} ×{i.quantity}</span><span className="font-mono" style={{color:"var(--pos-muted)"}}>LKR {formatNumber(i.unitPrice*i.quantity)}</span></div>)}{billItems.length>3&&<p className="text-[10px]" style={{color:"var(--pos-muted-2)"}}>+{billItems.length-3} more</p>}</div>
-                          <div className="flex items-center justify-between pt-1 border-t" style={{borderColor:"var(--pos-border)"}}>
-                            <span className="text-white text-sm font-bold">LKR {formatNumber(billTotal)}</span>
-                            <div className="flex gap-2">
-                              <button onClick={()=>void handleDeleteHeldBill(bill.id)} className="px-2.5 h-7 rounded-lg text-[11px] font-semibold" style={{background:"rgba(239,68,68,0.15)",color:"#ef4444"}}>Delete</button>
-                              <button onClick={()=>{void handleRestoreHeldBill(bill);setShowHeldBills(false);}} className="px-2.5 h-7 rounded-lg text-[11px] font-bold text-white" style={{background:"var(--pos-success)"}}>Restore</button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}</AnimatePresence>
+        {showHeldBills && (
+          <PosHeldBillsModal
+            bills={serverHeldBills as never}
+            loading={holdsLoading}
+            currentItems={items.length}
+            currentTotal={heldBillTotal({ items, discount, discountType })}
+            onClose={() => setShowHeldBills(false)}
+            onRefresh={() => void loadHeldBills()}
+            onHoldCurrent={async () => { if (await handleHoldBill()) setShowHeldBills(false); }}
+            onResume={(b) => handleRestoreHeldBill(b as never)}
+            onDelete={(id) => handleDeleteHeldBill(id)}
+          />
+        )}
 
         {/* RELOAD / RECHARGE MODAL */}
         <AnimatePresence>{showReload && (
-          <motion.div
+          <motion.div role="dialog" aria-modal="true" aria-label="Reload / recharge"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -6470,9 +6169,9 @@ ${rows}
                   </div>
                   <div>
                     <h2 className="font-bold text-sm leading-tight" style={{ color: "var(--pos-text)" }}>Reload / Recharge</h2>
-                    <p className="text-[10px] mt-0.5" style={{ color: "var(--pos-muted)" }}>Digital top-up or physical card</p>
+                    <p className="text-[11px] mt-0.5" style={{ color: "var(--pos-muted)" }}>Digital top-up or physical card</p>
                   </div>
-                  <kbd className="text-[10px] font-mono rounded-md px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)" }}>L</kbd>
+                  <kbd className="text-[11px] font-mono rounded-md px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)" }}>L</kbd>
                 </div>
                 <button type="button" onClick={() => { setShowReload(false); setReloadPhone(""); }} className="p-2 rounded-xl transition-colors hover:bg-black/5" style={{ color: "var(--pos-muted)" }}>
                   <X className="h-4 w-4" />
@@ -6507,7 +6206,7 @@ ${rows}
 
         {/* REGISTER NEW CUSTOMER MODAL */}
         <AnimatePresence>{(showNewCust || cartShowNewCust) && (
-          <motion.div
+          <motion.div role="dialog" aria-modal="true" aria-label="Register new customer"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -6535,9 +6234,9 @@ ${rows}
                   </div>
                   <div>
                     <h2 className="font-bold text-sm leading-tight" style={{ color: "var(--pos-text)" }}>Register New Customer</h2>
-                    <p className="text-[10px] mt-0.5" style={{ color: "var(--pos-muted)" }}>Save and add to the current bill</p>
+                    <p className="text-[11px] mt-0.5" style={{ color: "var(--pos-muted)" }}>Save and add to the current bill</p>
                   </div>
-                  <kbd className="text-[10px] font-mono rounded-md px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)" }}>N</kbd>
+                  <kbd className="text-[11px] font-mono rounded-md px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)" }}>N</kbd>
                 </div>
                 <button type="button" onClick={closeRegisterCustomer} className="p-2 rounded-xl transition-colors hover:bg-black/5" style={{ color: "var(--pos-muted)" }}>
                   <X className="h-4 w-4" />
@@ -6578,6 +6277,20 @@ ${rows}
                       className="w-full h-11 px-4 rounded-xl text-sm outline-none font-mono transition-shadow focus:shadow-[0_0_0_3px_rgba(var(--pos-accent-rgb),0.18)]"
                       style={posCustomerFormStyles(isPosLight).input}
                     />
+                    {dupCustomer && (
+                      <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs" style={{ background: "var(--pos-warn-bg)", border: "1px solid var(--pos-warn-border)", color: "var(--pos-text)" }}>
+                        <AlertCircle className="h-4 w-4 shrink-0" style={{ color: "var(--pos-warn-soft)" }} />
+                        <span className="flex-1 min-w-0 truncate">Already registered: <b>{dupCustomer.name}</b> · {dupCustomer.phone}</span>
+                        <button
+                          type="button"
+                          onClick={() => { applyCustomer(dupCustomer); resetNewCustomerForm(); closeRegisterCustomer(); }}
+                          className="h-7 px-3 rounded-md text-[11px] font-bold text-white shrink-0"
+                          style={{ background: "var(--pos-accent)" }}
+                        >
+                          Use this customer
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-semibold uppercase tracking-wider block" style={{ color: isPosLight ? "#64748b" : "var(--pos-muted)" }}>Email</label>
@@ -6586,6 +6299,28 @@ ${rows}
                       value={newCustEmail}
                       onChange={(e) => setNewCustEmail(e.target.value)}
                       placeholder="john@email.com"
+                      className="w-full h-11 px-4 rounded-xl text-sm outline-none transition-shadow focus:shadow-[0_0_0_3px_rgba(var(--pos-accent-rgb),0.18)]"
+                      style={posCustomerFormStyles(isPosLight).input}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider block" style={{ color: isPosLight ? "#64748b" : "var(--pos-muted)" }}>Birthday</label>
+                    <input
+                      type="date"
+                      value={newCustDob}
+                      max={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => setNewCustDob(e.target.value)}
+                      className="w-full h-11 px-4 rounded-xl text-sm outline-none transition-shadow focus:shadow-[0_0_0_3px_rgba(var(--pos-accent-rgb),0.18)]"
+                      style={posCustomerFormStyles(isPosLight).input}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider block" style={{ color: isPosLight ? "#64748b" : "var(--pos-muted)" }}>Address</label>
+                    <input
+                      value={newCustAddress}
+                      onChange={(e) => setNewCustAddress(e.target.value)}
+                      placeholder="Street, town"
+                      maxLength={200}
                       className="w-full h-11 px-4 rounded-xl text-sm outline-none transition-shadow focus:shadow-[0_0_0_3px_rgba(var(--pos-accent-rgb),0.18)]"
                       style={posCustomerFormStyles(isPosLight).input}
                     />
@@ -6609,7 +6344,7 @@ ${rows}
                 <button
                   type="button"
                   onClick={() => void saveNewCustomer()}
-                  disabled={newCustSaving || !newCustFirst.trim() || !newCustPhone.trim()}
+                  disabled={newCustSaving || !!dupCustomer || !newCustFirst.trim() || !newCustPhone.trim()}
                   data-pos-on-accent=""
                   className="pos-cta w-full h-12 rounded-xl text-sm font-bold transition-all hover:opacity-90 flex items-center justify-center gap-2 disabled:opacity-40"
                   style={{ background: "var(--pos-accent-grad)", color: "#ffffff", boxShadow: "0 8px 20px rgba(var(--pos-accent-rgb),0.25)" }}
@@ -6624,7 +6359,7 @@ ${rows}
 
         {/* NEW PRODUCT MODAL */}
         <AnimatePresence>{showQuickProduct && (
-          <motion.div
+          <motion.div role="dialog" aria-modal="true" aria-label="New product"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -6644,7 +6379,7 @@ ${rows}
                 <div className="flex items-center gap-2">
                   <PackagePlus className="h-4 w-4" style={{ color: "var(--pos-accent)" }} />
                   <h2 className="text-white font-bold text-sm">New Product</h2>
-                  <kbd className="text-[10px] font-mono rounded px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)", border: "1px solid var(--pos-border)" }}>Q</kbd>
+                  <kbd className="text-[11px] font-mono rounded px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)", border: "1px solid var(--pos-border)" }}>Q</kbd>
                 </div>
                 <button type="button" onClick={() => setShowQuickProduct(false)} className="p-1.5 rounded-lg hover:bg-white/10">
                   <X className="h-4 w-4" style={{ color: "var(--pos-muted)" }} />
@@ -6664,54 +6399,27 @@ ${rows}
         )}</AnimatePresence>
 
         {/* DEMO PRODUCT MODAL */}
-        <AnimatePresence>{showDemoProduct && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[110] flex items-center justify-center p-4"
-            style={{ background: "rgba(0,0,0,0.7)" }}
-            onClick={() => setShowDemoProduct(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.95, y: 12 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.95, y: 12 }}
-              onClick={(e) => e.stopPropagation()}
-              className="rounded-2xl border shadow-2xl w-full max-w-lg overflow-hidden max-h-[90vh] flex flex-col"
-              style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}
-            >
-              <div className="flex items-center justify-between p-4 border-b shrink-0" style={{ borderColor: "var(--pos-border)" }}>
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4" style={{ color: "var(--pos-success)" }} />
-                  <h2 className="text-white font-bold text-sm">Demo Product</h2>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md" style={{ background: "rgba(16,185,129,0.15)", color: "#6ee7b7" }}>Bill only</span>
-                  <kbd className="text-[10px] font-mono rounded px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)", border: "1px solid var(--pos-border)" }}>Y</kbd>
-                </div>
-                <button type="button" onClick={() => setShowDemoProduct(false)} className="p-1.5 rounded-lg hover:bg-white/10">
-                  <X className="h-4 w-4" style={{ color: "var(--pos-muted)" }} />
-                </button>
-              </div>
-              <div className="flex-1 min-h-0 overflow-y-auto">
-                <PosDemoProductPanel
-                  onBack={() => setShowDemoProduct(false)}
-                  taxRate={taxRate}
-                  onAddToCart={(item) => {
-                    if (!operatorCanSellBillOnly()) {
-                      toast.warning(BILL_ONLY_MANAGER_MESSAGE, { duration: 6000 });
-                    }
-                    addItem(item);
-                    setShowDemoProduct(false);
-                  }}
-                />
-              </div>
-            </motion.div>
-          </motion.div>
-        )}</AnimatePresence>
+        {showDemoProduct && (
+          <PosDemoProductPanel
+            onBack={() => setShowDemoProduct(false)}
+            taxRate={taxRate}
+            needsManager={!operatorCanSellBillOnly()}
+            onAddToCart={(item) => {
+              // The same demo item at the same price again is one line with a higher quantity, not a second line.
+              const same = useCartStore.getState().items.find((i) =>
+                i.isCustom && !i.reloadType && !(i.discountAmount > 0)
+                && i.productName.trim().toLowerCase() === item.productName.trim().toLowerCase()
+                && Math.abs(i.unitPrice - item.unitPrice) < 0.005,
+              );
+              if (same) updateQuantity(same.variantId, same.quantity + item.quantity);
+              else addItem(item);
+            }}
+          />
+        )}
 
         {/* PRICE ABOVE MRP: reason required by the API (audited manager override) */}
         {priceReasonOpen && (
-          <div className="fixed inset-0 z-[130] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.7)" }}>
+          <div role="dialog" aria-modal="true" aria-label="Reason for selling above MRP" className="fixed inset-0 z-[130] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.7)" }}>
             <div className="rounded-2xl border shadow-2xl w-full max-w-md p-5" style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}>
               <h2 className="text-white font-bold text-sm mb-1">Reason for selling above MRP</h2>
               <p className="text-xs mb-3" style={{ color: "var(--pos-muted)" }}>
@@ -6755,7 +6463,7 @@ ${rows}
 
         {/* SHORTCUTS */}
         <AnimatePresence>{showShortcuts&&(
-          <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{background:"rgba(0,0,0,0.7)"}} onClick={()=>setShowShortcuts(false)}>
+          <motion.div role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{background:"rgba(0,0,0,0.7)"}} onClick={()=>setShowShortcuts(false)}>
             <motion.div initial={{scale:0.95}} animate={{scale:1}} exit={{scale:0.95}} onClick={e=>e.stopPropagation()} className="rounded-2xl border shadow-2xl w-full max-w-3xl p-5 max-h-[88vh] overflow-y-auto" style={{background:"var(--pos-panel)",borderColor:"var(--pos-border)"}}>
               <div className="flex items-center justify-between mb-4 sticky top-0 z-10 pb-2" style={{background:"var(--pos-panel)"}}>
                 <div className="flex items-center gap-2">
@@ -6767,11 +6475,11 @@ ${rows}
               <div className="grid sm:grid-cols-2 gap-5">
                 {POS_SHORTCUT_SECTIONS.map((section) => (
                   <div key={section.title}>
-                    <p className="text-[10px] font-bold uppercase tracking-wider mb-2" style={{color:"var(--pos-muted)"}}>{section.title}</p>
+                    <p className="text-[11px] font-bold uppercase tracking-wider mb-2" style={{color:"var(--pos-muted)"}}>{section.title}</p>
                     <div className="space-y-1">
                       {section.items.map(([k, d]) => (
                         <div key={`${section.title}-${k}`} className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-white/5 gap-3">
-                          <kbd className="text-[10px] font-mono font-bold rounded px-2 py-0.5 shrink-0" style={{background:"var(--pos-input)",color:"var(--pos-text-secondary)",border:"1px solid var(--pos-border)"}}>{k}</kbd>
+                          <kbd className="text-[11px] font-mono font-bold rounded px-2 py-0.5 shrink-0" style={{background:"var(--pos-input)",color:"var(--pos-text-secondary)",border:"1px solid var(--pos-border)"}}>{k}</kbd>
                           <span className="text-xs text-right flex-1" style={{color:"#94a3b8"}}>{d}</span>
                         </div>
                       ))}
@@ -6779,7 +6487,7 @@ ${rows}
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] mt-4 text-center" style={{color:"var(--pos-muted-2)"}}>Tip: Ctrl+Enter = Pay Cash instantly · F9 = checkout popup</p>
+              <p className="text-[11px] mt-4 text-center" style={{color:"var(--pos-muted-2)"}}>Tip: Ctrl+Enter = Pay Cash instantly · F9 = checkout popup</p>
             </motion.div>
           </motion.div>
         )}</AnimatePresence>

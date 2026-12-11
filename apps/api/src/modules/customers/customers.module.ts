@@ -1,3 +1,4 @@
+import { phoneVariants } from '@/shared/phone.helper';
 import { textSearch } from '@/shared/search.helper';
 import { Module } from '@nestjs/common';
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, HttpCode, HttpStatus, Headers } from '@nestjs/common';
@@ -202,7 +203,8 @@ export class CustomersService {
   async create(tenantId: string, dto: CreateCustomerDto, actorRoles: string[] = []) {
     // Opening a customer with credit is the same decision as raising a limit later.
     if ((dto.creditLimit ?? 0) > 0) assertFinancialAuthority(actorRoles, 'Setting a credit limit');
-    const existing = await this.prisma.customer.findFirst({ where: { tenantId, phone: dto.phone } });
+    // The same line written differently (077…, +9477…) is the same customer.
+    const existing = await this.prisma.customer.findFirst({ where: { tenantId, phone: { in: phoneVariants(dto.phone) } } });
     if (existing) return existing;
 
     const code = `CUST-${Date.now().toString(36).toUpperCase()}`;

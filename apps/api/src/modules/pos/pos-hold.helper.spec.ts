@@ -50,6 +50,12 @@ describe('pos-hold.helper', () => {
   });
 
   describe('heldBillScopeWhere (P-F10 ownership)', () => {
+    it('lets a cashier use the holds of the cashiers on the same counter', () => {
+      expect(heldBillScopeWhere('h1', 't1', 'b1', { cashierId: 'c1', cashierIds: ['c1', 'c2'] }))
+        .toEqual({ id: 'h1', tenantId: 't1', branchId: 'b1', cashierId: { in: ['c1', 'c2'] } });
+      expect(heldBillScopeWhere('h1', 't1', 'b1', { cashierId: 'c1', scopeAll: true, cashierIds: ['c1', 'c2'] }))
+        .toEqual({ id: 'h1', tenantId: 't1', branchId: 'b1' });
+    });
     it('cashier: tenant + branch + own hold', () => {
       expect(heldBillScopeWhere('h1', 't1', 'b1', { cashierId: 'c1' })).toEqual({ id: 'h1', tenantId: 't1', branchId: 'b1', cashierId: 'c1' });
     });

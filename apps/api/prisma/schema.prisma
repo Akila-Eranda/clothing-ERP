@@ -2080,6 +2080,8 @@ model Return {
   notes          String?
   totalAmount    Float
   refundAmount   Float        @default(0)
+  /// Part of refundAmount that refunds the bill-only (Demo / custom) lines of a voided sale; those lines have no ReturnItem.
+  billOnlyRefund Float        @default(0)
   exchangeAmount Float        @default(0)
   exchangeData   Json?
   /// Exchange only: { due, collected[{method,amount,...}], change, excess, excessAs: REFUND|STORE_CREDIT }

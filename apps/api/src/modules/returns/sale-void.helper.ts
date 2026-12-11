@@ -46,32 +46,39 @@ export function withVoidRecord(metadata: unknown, record: SaleVoidRecord): Recor
 }
 
 /**
- * Return lines for a void: per variant, what was sold minus what non-rejected returns already took back.
- * Throws SaleVoidError when the sale has bill-only (custom / Demo) lines, which the return engine cannot
- * take back, or when nothing is left to return.
+ * Return lines for a void: per catalogue variant, what was sold minus what non-rejected returns already took back.
+ * Bill-only (custom / Demo) lines have no variant, so they are not return lines: the refund of their value is
+ * added by the return engine (`hasBillOnly`). Throws SaleVoidError when nothing is left to return at all.
  */
 export function voidReturnItems(
   saleLines: ReadonlyArray<{ variantId: string | null; quantity: number }>,
   earlierReturns: ReadonlyArray<{ variantId: string; quantity: number }>,
-): { variantId: string; quantity: number }[] {
-  if (saleLines.some((l) => !l.variantId)) {
-    throw new SaleVoidError(
-      'This bill has Demo / bill-only items, which cannot be returned automatically. Return the catalogue items instead.',
-    );
-  }
+  billOnlyAlreadyRefunded = false,
+): { items: { variantId: string; quantity: number }[]; hasBillOnly: boolean } {
+  const hasBillOnly = saleLines.some((l) => !l.variantId) && !billOnlyAlreadyRefunded;
   const sold = new Map<string, number>();
-  for (const l of saleLines) sold.set(l.variantId!, (sold.get(l.variantId!) ?? 0) + l.quantity);
+  for (const l of saleLines) if (l.variantId) sold.set(l.variantId, (sold.get(l.variantId) ?? 0) + l.quantity);
   for (const r of earlierReturns) {
     if (sold.has(r.variantId)) sold.set(r.variantId, sold.get(r.variantId)! - r.quantity);
   }
   const items = [...sold.entries()]
     .map(([variantId, qty]) => ({ variantId, quantity: Math.round(qty * 1000) / 1000 }))
     .filter((i) => i.quantity > 0.0005);
-  if (!items.length) throw new SaleVoidError('Everything on this bill was already returned; there is nothing to void.');
-  return items;
+  if (!items.length && !hasBillOnly) throw new SaleVoidError('Everything on this bill was already returned; there is nothing to void.');
+  return { items, hasBillOnly };
 }
 
 /** Whether a user may void a sale of another branch (admins only). */
 export function canVoidAcrossBranches(roles: readonly string[]): boolean {
   return roles.some((r) => r === 'SUPER_ADMIN' || r === 'TENANT_ADMIN');
+}
+
+/**
+ * A void always needs an explicit manager / admin PIN approval (x-cash-approval-token). Being a manager
+ * yourself, or the terminal being logged in as one, is not enough: someone else's PIN is the point of the control.
+ * `approvalManagerId` = the manager of a valid approval token; `authorizerId` = who the cash-actor resolution
+ * recorded as authoriser. True only when they are the same person.
+ */
+export function voidApprovalGiven(approvalManagerId: string | null, authorizerId: string | null): boolean {
+  return !!approvalManagerId && approvalManagerId === authorizerId;
 }

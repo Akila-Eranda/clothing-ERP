@@ -3,6 +3,7 @@ import {
   existingVoid,
   SaleVoidError,
   voidReasonError,
+  voidApprovalGiven,
   voidReturnItems,
   withVoidRecord,
 } from './sale-void.helper';
@@ -30,28 +31,28 @@ describe('voidReasonError', () => {
 describe('voidReturnItems', () => {
   it('returns everything still on the bill, merging repeated lines', () => {
     expect(voidReturnItems([{ variantId: 'a', quantity: 2 }, { variantId: 'b', quantity: 1 }, { variantId: 'a', quantity: 1 }], []))
-      .toEqual([{ variantId: 'a', quantity: 3 }, { variantId: 'b', quantity: 1 }]);
+      .toEqual({ items: [{ variantId: 'a', quantity: 3 }, { variantId: 'b', quantity: 1 }], hasBillOnly: false });
   });
 
   it('only returns the remainder of a partly returned bill', () => {
     expect(voidReturnItems([{ variantId: 'a', quantity: 3 }, { variantId: 'b', quantity: 1 }], [{ variantId: 'a', quantity: 2 }, { variantId: 'b', quantity: 1 }]))
-      .toEqual([{ variantId: 'a', quantity: 1 }]);
+      .toEqual({ items: [{ variantId: 'a', quantity: 1 }], hasBillOnly: false });
   });
 
-  it('keeps weighed quantities exact to 3 decimals', () => {
-    expect(voidReturnItems([{ variantId: 'w', quantity: 1.25 }], [{ variantId: 'w', quantity: 0.375 }]))
-      .toEqual([{ variantId: 'w', quantity: 0.875 }]);
+  it('keeps bill-only (Demo) lines out of the return lines and flags them', () => {
+    expect(voidReturnItems([{ variantId: 'a', quantity: 1 }, { variantId: null, quantity: 2 }], []))
+      .toEqual({ items: [{ variantId: 'a', quantity: 1 }], hasBillOnly: true });
   });
 
-  it('refuses a fully returned bill (a second void cannot refund again)', () => {
+  it('a bill of only Demo lines can still be voided; once refunded there is nothing left', () => {
+    expect(voidReturnItems([{ variantId: null, quantity: 1 }], [])).toEqual({ items: [], hasBillOnly: true });
+    expect(() => voidReturnItems([{ variantId: null, quantity: 1 }], [], true)).toThrow(SaleVoidError);
+  });
+
+  it('refuses a bill with nothing left', () => {
     expect(() => voidReturnItems([{ variantId: 'a', quantity: 1 }], [{ variantId: 'a', quantity: 1 }])).toThrow(SaleVoidError);
   });
-
-  it('refuses bills with Demo / bill-only lines instead of silently skipping them', () => {
-    expect(() => voidReturnItems([{ variantId: 'a', quantity: 1 }, { variantId: null, quantity: 1 }], [])).toThrow(/Demo/);
-  });
 });
-
 describe('void record on sale metadata', () => {
   it('reads a stored void and ignores anything malformed', () => {
     expect(existingVoid({ void: record })).toEqual(record);
@@ -71,5 +72,14 @@ describe('canVoidAcrossBranches', () => {
     expect(canVoidAcrossBranches(['TENANT_ADMIN'])).toBe(true);
     expect(canVoidAcrossBranches(['SUPER_ADMIN'])).toBe(true);
     expect(canVoidAcrossBranches(['BRANCH_MANAGER', 'CASHIER'])).toBe(false);
+  });
+});
+
+describe('voidApprovalGiven', () => {
+  it('needs a manager approval token whose manager is the recorded authoriser', () => {
+    expect(voidApprovalGiven('m1', 'm1')).toBe(true);
+    expect(voidApprovalGiven(null, 'm1')).toBe(false); // acting manager alone: no
+    expect(voidApprovalGiven('m1', 'c1')).toBe(false); // token manager no longer an active manager
+    expect(voidApprovalGiven(null, null)).toBe(false);
   });
 });

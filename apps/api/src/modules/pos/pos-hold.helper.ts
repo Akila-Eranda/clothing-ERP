@@ -37,12 +37,15 @@ export function heldBillScopeWhere(
   id: string,
   tenantId: string,
   branchId: string,
-  opts?: { cashierId?: string; scopeAll?: boolean },
-): { id: string; tenantId: string; branchId: string; cashierId?: string } {
+  /** cashierIds: the cashiers sharing the till's counter (F12 switch) — their holds are usable too. */
+  opts?: { cashierId?: string; scopeAll?: boolean; cashierIds?: string[] },
+): { id: string; tenantId: string; branchId: string; cashierId?: string | { in: string[] } } {
   return {
     id,
     tenantId,
     branchId,
-    ...(!opts?.scopeAll && opts?.cashierId ? { cashierId: opts.cashierId } : {}),
+    ...(!opts?.scopeAll && (opts?.cashierIds?.length ?? 0) > 1
+      ? { cashierId: { in: opts!.cashierIds! } }
+      : !opts?.scopeAll && opts?.cashierId ? { cashierId: opts.cashierId } : {}),
   };
 }

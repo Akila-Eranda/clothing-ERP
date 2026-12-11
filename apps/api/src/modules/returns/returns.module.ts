@@ -3,8 +3,8 @@ import { Controller, Get, Post, Put, Body, Param, Query, Headers } from '@nestjs
 import { resolveActingCashierId } from '@/modules/pos/pos-pin.helper';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
-import { canVoidAcrossBranches, existingVoid, SaleVoidError, SaleVoidRecord, VOID_REASON_MAX, voidReasonError, voidReturnItems, withVoidRecord } from './sale-void.helper';
-import { areSaleLinesFullyReturned, fractionalReturnQuantityRejection, priceReturn, refundApprovalLimit, ReturnPricingError, canChangeReturnStatus } from './returns-pricing.helper';
+import { canVoidAcrossBranches, existingVoid, voidApprovalGiven, SaleVoidError, SaleVoidRecord, VOID_REASON_MAX, voidReasonError, voidReturnItems, withVoidRecord } from './sale-void.helper';
+import { areSaleLinesFullyReturned, billOnlyRefundShare, fractionalReturnQuantityRejection, priceReturn, refundApprovalLimit, ReturnPricingError, canChangeReturnStatus } from './returns-pricing.helper';
 import { fractionalQuantityRejection } from '@/modules/pos/pos-quantity.helper';
 import { hasFinancialAuthority } from '@/shared/security/financial-authority';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -14,7 +14,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ReturnReason, ReturnStatus, StockMovementType, Prisma } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CurrentUser, IAuthUser } from '@/common/decorators/current-user.decorator';
-import { RequirePermissions } from '@/common/decorators/permissions.decorator';
+import { RequireAnyPermissions, RequirePermissions } from '@/common/decorators/permissions.decorator';
 import { InventoryService, InventoryModule } from '@/modules/inventory/inventory.module';
 import { paginate, getPaginationArgs } from '@/shared/pagination.helper';
 import { PaginationDto } from '@/common/dto/pagination.dto';
@@ -23,7 +23,7 @@ import { ensureCashierWallet, takeRefundCashFromWallet } from '@/shared/cash-reg
 import { EXCHANGE_PAYMENT_METHODS, ExchangeSettlement, ExchangeSettlementError, loyaltyAdjustmentForRefund, settleExchange } from './exchange-loyalty.helper';
 import { CARD_LAST4_REQUIRED_MESSAGE, parseCardLast4 } from '@/shared/card-payment.helper';
 import { NoCardNumber } from '@/shared/security/card-number.validator';
-import { CashAuth, managerApprovalRequired, resolveCashActor } from '@/shared/security/cash-actor';
+import { CashAuth, managerApprovalRequired, resolveCashActor, verifyCashApprovalToken } from '@/shared/security/cash-actor';
 import { allocateRefundByTender, cashRefundPart, refundTenders, RefundPart, splitProportional } from '@/shared/refund-allocation.helper';
 import { GiftVoucherStatus, PaymentMethod } from '@prisma/client';
 import { CustomersModule } from '@/modules/customers/customers.module';
@@ -103,6 +103,8 @@ export class ReturnsService {
     auth: CashAuth,
     dto: CreateReturnDto,
     till?: { counterId?: string },
+    /** Internal (void only, never from a request body): also refund the bill-only lines of the sale. */
+    internal?: { voidBillOnly?: boolean },
   ) {
     await assertShopModule(this.prisma, tenantId, 'returns');
     const clientRequestId = normalizeClientRequestId(dto.clientRequestId);
@@ -193,6 +195,19 @@ export class ReturnsService {
         where: { saleId: dto.originalSaleId },
         select: { variantId: true, quantity: true, total: true, productName: true },
       });
+      // Void of a bill with Demo / bill-only lines: their value is refunded with the return (once). Reload lines
+      // cannot be reversed (the operator already has the credit), so such a bill is refused.
+      let billOnlyRefund = 0;
+      if (internal?.voidBillOnly) {
+        if (await tx.reloadSale.count({ where: { saleId: dto.originalSaleId, tenantId } })) {
+          throw new BadRequestException('This bill has a reload / recharge line, which cannot be voided. Return the other items instead.');
+        }
+        const refundedBefore = await tx.return.count({
+          where: { originalSaleId: dto.originalSaleId, tenantId, status: { not: ReturnStatus.REJECTED }, billOnlyRefund: { gt: 0 } },
+        });
+        if (refundedBefore) throw new BadRequestException('The Demo / bill-only items of this bill were already refunded.');
+        billOnlyRefund = billOnlyRefundShare(saleLines, sale.total);
+      }
       const earlier = await tx.returnItem.findMany({
         where: { return: { originalSaleId: dto.originalSaleId, tenantId, status: { not: ReturnStatus.REJECTED } } },
         select: { variantId: true, quantity: true },
@@ -232,6 +247,14 @@ export class ReturnsService {
         if (rejection) throw new BadRequestException(rejection);
       }
       totalAmount = priced.totalAmount;
+      if (billOnlyRefund > 0) {
+        // Never refund more than what is left of the sale (guards rounding across several returns).
+        const earlierTotal = (await tx.return.aggregate({
+          where: { originalSaleId: dto.originalSaleId, tenantId, status: { not: ReturnStatus.REJECTED } },
+          _sum: { totalAmount: true },
+        }))._sum.totalAmount ?? 0;
+        totalAmount = Math.min(Math.round((totalAmount + billOnlyRefund) * 100) / 100, Math.max(0, Math.round((sale.total - earlierTotal) * 100) / 100));
+      }
       // Exchange = a return plus a new sale: the difference is collected by normal tenders, or the excess
       // is refunded / given as store credit. An equal exchange moves no money.
       let settlement: ExchangeSettlement | null = null;
@@ -271,6 +294,7 @@ export class ReturnsService {
         exchangeSettlement: settlement ?? undefined,
         restockItems: dto.restockItems ?? true,
         totalAmount, refundAmount,
+        billOnlyRefund,
         processedBy: userId,
         items: { create: priced.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity, unitPrice: l.unitPrice, totalAmount: l.totalAmount })) },
       };
@@ -363,6 +387,11 @@ export class ReturnsService {
       if (sale.status !== 'COMPLETED' && sale.status !== 'PARTIALLY_REFUNDED') {
         throw new BadRequestException('Only completed bills can be voided');
       }
+      // Every void needs a manager / admin PIN (their own, entered on this terminal) — see voidApprovalGiven.
+      const approver = await resolveCashActor(this.prisma, { tenantId, branchId, ...auth });
+      if (!voidApprovalGiven(verifyCashApprovalToken(auth.approvalToken, tenantId), approver.authorizerId)) {
+        throw managerApprovalRequired(`Voiding bill ${sale.invoiceNumber} needs a manager or admin PIN`);
+      }
       const [saleLines, earlier] = await Promise.all([
         this.prisma.saleItem.findMany({ where: { saleId }, select: { variantId: true, quantity: true } }),
         this.prisma.returnItem.findMany({
@@ -371,8 +400,12 @@ export class ReturnsService {
         }),
       ]);
       let items: { variantId: string; quantity: number }[];
+      let hasBillOnly = false;
       try {
-        items = voidReturnItems(saleLines, earlier);
+        const billOnlyDone = (await this.prisma.return.count({
+          where: { originalSaleId: saleId, tenantId, status: { not: ReturnStatus.REJECTED }, billOnlyRefund: { gt: 0 } },
+        })) > 0;
+        ({ items, hasBillOnly } = voidReturnItems(saleLines, earlier, billOnlyDone));
       } catch (e) {
         if (e instanceof SaleVoidError) throw new BadRequestException(e.message);
         throw e;
@@ -391,6 +424,7 @@ export class ReturnsService {
           items,
         } as CreateReturnDto,
         till,
+        { voidBillOnly: hasBillOnly },
       );
     }
 
@@ -594,6 +628,7 @@ export class ReturnsService {
       restockItems: boolean;
       returnType: string;
       exchangeData: unknown;
+      billOnlyRefund?: number;
       items: { variantId: string; quantity: number }[];
     },
     userId: string,
@@ -652,6 +687,10 @@ export class ReturnsService {
       returnedByVariant.set(item.variantId, (returnedByVariant.get(item.variantId) ?? 0) + item.quantity);
     }
 
+    // Bill-only lines have no variant: they count as returned once a void has refunded them.
+    if ((ret.billOnlyRefund ?? 0) > 0 || approvedReturns.some((r) => (r.billOnlyRefund ?? 0) > 0)) {
+      returnedByVariant.set('', Number.MAX_SAFE_INTEGER);
+    }
     const fullyReturned = areSaleLinesFullyReturned(sale.items, returnedByVariant);
 
     await client.sale.update({
@@ -743,7 +782,8 @@ export class ReturnsController {
   }
 
   @Post('sales/:saleId/void')
-  @RequirePermissions('returns:update')
+  // A cashier may start a void; it only goes through with a manager / admin PIN (checked in voidSale).
+  @RequireAnyPermissions('returns:update', 'sales:create')
   @ApiOperation({ summary: 'Void a completed bill: full return with reason, permission and audit record' })
   voidSale(
     @CurrentUser() user: IAuthUser,

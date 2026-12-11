@@ -120,6 +120,18 @@ export function priceReturn(
   return { lines: priced, totalAmount };
 }
 
+/**
+ * What a customer paid for the bill-only (Demo / custom, no catalogue variant) lines of a sale: line value
+ * scaled by the same bill factor as catalogue lines (bill discount / coupon / round-off spread), so
+ * catalogue refund + bill-only refund = the sale total.
+ */
+export function billOnlyRefundShare(lines: SaleLineForReturn[], saleTotal: number): number {
+  const linesTotal = lines.reduce((s, l) => s + (l.total > 0 ? l.total : 0), 0);
+  const billFactor = linesTotal > 0 ? Math.min(1, Math.max(0, saleTotal / linesTotal)) : 0;
+  const value = lines.filter((l) => !l.variantId).reduce((s, l) => s + (l.total > 0 ? l.total : 0), 0);
+  return round2(value * billFactor);
+}
+
 /** Refunds above this amount (LKR) need manager authority unless the tenant sets its own limit. */
 export const DEFAULT_REFUND_MANAGER_APPROVAL_ABOVE = 5000;
 

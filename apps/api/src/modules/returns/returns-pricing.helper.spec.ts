@@ -137,3 +137,20 @@ describe('canChangeReturnStatus', () => {
     }
   });
 });
+
+describe('billOnlyRefundShare (voiding a bill with Demo lines)', () => {
+  const { billOnlyRefundShare, priceReturn } = require('./returns-pricing.helper');
+  const lines = [
+    { variantId: 'a', quantity: 2, total: 200, productName: 'Soap' },
+    { variantId: null, quantity: 1, total: 100, productName: 'Gift wrap' },
+  ];
+  it('is the value of the bill-only lines, scaled by the bill discount', () => {
+    expect(billOnlyRefundShare(lines, 300)).toBe(100);
+    expect(billOnlyRefundShare(lines, 270)).toBe(90); // 10% bill discount
+    expect(billOnlyRefundShare([{ variantId: 'a', quantity: 1, total: 50, productName: 'x' }], 50)).toBe(0);
+  });
+  it('catalogue refund + bill-only refund = the sale total', () => {
+    const cat = priceReturn(lines, 270, [{ variantId: 'a', quantity: 2 }], new Map());
+    expect(Math.round((cat.totalAmount + billOnlyRefundShare(lines, 270)) * 100) / 100).toBe(270);
+  });
+});

@@ -649,12 +649,7 @@ export function usePosKeyboard(ctx: PosKeyboardContext) {
           }
           return;
         }
-        if (e.key === "Delete" && ctx.focusedHeldIdx >= 0) {
-          e.preventDefault();
-          const bill = ctx.getHeldBill(ctx.focusedHeldIdx);
-          if (bill) void ctx.handleDeleteHeldBill(bill.id);
-          return;
-        }
+        // Delete is handled by the held-bills popup itself, with a confirmation (it releases reserved stock).
       }
 
       // Typing in a non-search field (coupon, cheque, cart qty edit, etc.)

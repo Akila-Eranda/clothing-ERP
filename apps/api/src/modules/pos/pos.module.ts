@@ -1,3 +1,4 @@
+import { phoneSearchTerm } from '@/shared/phone.helper';
 import { UseInterceptors } from '@nestjs/common';
 import { BlindCashCountInterceptor } from '@/common/interceptors/blind-cash-count.interceptor';
 import { Throttle } from '@nestjs/throttler';
@@ -797,7 +798,11 @@ export class PosService {
     // unless manager / admin). Checked before any write; a foreign or unknown id is refused, so it can never
     // release another hold's stock reservation or delete another shop's / branch's held bill.
     const heldBillWhere = dto.heldBillId
-      ? heldBillScopeWhere(dto.heldBillId, tenantId, branchId, { cashierId, scopeAll: holdScope?.scopeAll })
+      ? heldBillScopeWhere(dto.heldBillId, tenantId, branchId, {
+          cashierId,
+          scopeAll: holdScope?.scopeAll,
+          cashierIds: holdScope?.scopeAll ? undefined : await this.counterHoldCashierIds(tenantId, branchId, cashierId, counterId ?? undefined),
+        })
       : null;
     if (heldBillWhere) {
       const held = await this.prisma.heldBill.findFirst({ where: heldBillWhere, select: { id: true } });
@@ -1272,6 +1277,7 @@ export class PosService {
             { firstName: { contains: q, mode: 'insensitive' as const } },
             { lastName: { contains: q, mode: 'insensitive' as const } },
             { phone: { contains: q } },
+            ...(phoneSearchTerm(q) ? [{ phone: { contains: phoneSearchTerm(q) as string } }] : []),
             { email: { contains: q, mode: 'insensitive' as const } },
             { code: { contains: q, mode: 'insensitive' as const } },
           ],
@@ -1290,6 +1296,7 @@ export class PosService {
         walletBalance: true,
         creditLimit: true,
         creditBalance: true,
+        lastPurchaseAt: true,
       },
     });
   }
@@ -1320,7 +1327,7 @@ export class PosService {
     const where = {
       tenantId,
       branchId: resolvedBranchId,
-      ...(cashierIds ? { cashierId: { in: cashierIds } } : {}),
+      ...(cashierIds ? { cashierId: cashierIds.length > 1 ? { in: cashierIds } : cashierIds[0] } : {}),
       ...textSearch(query.search, ['invoiceNumber', 'customer.phone', 'customer.firstName', 'customer.lastName']),
       ...(query.date || register
         ? { invoiceDate: { gte: shopDay.from, lte: shopDay.to } }
@@ -1354,7 +1361,7 @@ export class PosService {
       where: {
         id,
         tenantId,
-        ...(cashierIds ? { cashierId: { in: cashierIds } } : {}),
+        ...(cashierIds ? { cashierId: cashierIds.length > 1 ? { in: cashierIds } : cashierIds[0] } : {}),
       },
       include: {
         items: { include: { variant: { include: { product: true } } } },
@@ -1401,13 +1408,23 @@ export class PosService {
     });
   }
 
-  async getHeldBills(tenantId: string, branchId: string, opts?: { cashierId?: string; scopeAll?: boolean }) {
+  /** Cashiers whose holds a cashier at a counter may see and resume: those with a wallet on it today (shared drawer). */
+  private async counterHoldCashierIds(tenantId: string, branchId: string, cashierId: string, counterId?: string): Promise<string[]> {
+    if (!counterId) return [cashierId];
+    const day = await this.getShopDayBounds(tenantId);
+    return this.counterScopeCashierIds(tenantId, branchId, cashierId, counterId, day.from, day.to);
+  }
+
+  async getHeldBills(tenantId: string, branchId: string, opts?: { cashierId?: string; scopeAll?: boolean; counterId?: string }) {
     const resolvedBranchId = await this.resolveBranchId(tenantId, branchId);
+    const cashierIds = !opts?.scopeAll && opts?.cashierId
+      ? await this.counterHoldCashierIds(tenantId, resolvedBranchId, opts.cashierId, opts.counterId)
+      : null;
     return this.prisma.heldBill.findMany({
       where: {
         tenantId,
         branchId: resolvedBranchId,
-        ...(!opts?.scopeAll && opts?.cashierId ? { cashierId: opts.cashierId } : {}),
+        ...(cashierIds ? { cashierId: cashierIds.length > 1 ? { in: cashierIds } : cashierIds[0] } : {}),
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -1417,16 +1434,19 @@ export class PosService {
     id: string,
     tenantId: string,
     branchId: string,
-    opts?: { cashierId?: string; scopeAll?: boolean },
+    opts?: { cashierId?: string; scopeAll?: boolean; counterId?: string },
   ) {
     const resolvedBranchId = await this.resolveBranchId(tenantId, branchId);
+    const cashierIds = !opts?.scopeAll && opts?.cashierId
+      ? await this.counterHoldCashierIds(tenantId, resolvedBranchId, opts.cashierId, opts.counterId)
+      : null;
     return this.prisma.$transaction(async (tx) => {
       const bill = await tx.heldBill.findFirst({
         where: {
           id,
           tenantId,
           branchId: resolvedBranchId,
-          ...(!opts?.scopeAll && opts?.cashierId ? { cashierId: opts.cashierId } : {}),
+          ...(cashierIds ? { cashierId: cashierIds.length > 1 ? { in: cashierIds } : cashierIds[0] } : {}),
         },
       });
       if (!bill) throw new NotFoundException('Held bill not found');
@@ -3610,11 +3630,13 @@ export class PosController {
   async getHeldBills(
     @CurrentUser() user: IAuthUser,
     @Headers('x-pos-cashier-token') unlockToken?: string,
+    @Headers('x-pos-counter-id') counterId?: string,
   ) {
     const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.getHeldBills(user.tenantId, user.branchId ?? '', {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,
+      counterId: counterId?.trim() || undefined,
     });
   }
 
@@ -3626,11 +3648,13 @@ export class PosController {
     @CurrentUser() user: IAuthUser,
     @Param('id') id: string,
     @Headers('x-pos-cashier-token') unlockToken?: string,
+    @Headers('x-pos-counter-id') counterId?: string,
   ) {
     const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.deleteHeldBill(id, user.tenantId, user.branchId ?? '', {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,
+      counterId: counterId?.trim() || undefined,
     });
   }
 
