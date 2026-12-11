@@ -381,6 +381,8 @@ export function ExpiryHub({ section }: { section: ExpirySection }) {
   const [txns, setTxns] = useState<BatchTxn[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [writeOffArmed, setWriteOffArmed] = useState(false);
+  const [writingOff, setWritingOff] = useState(false);
   const [actionOpen, setActionOpen] = useState(false);
   const [actionMode, setActionMode] = useState<LotActionMode>("dispose");
   const [actionLot, setActionLot] = useState<LotActionTarget | null>(null);
@@ -608,9 +610,44 @@ export function ExpiryHub({ section }: { section: ExpirySection }) {
       )}
 
       {section === "expired" && (
-        <p className="text-xs text-muted-foreground -mt-1">
-          Expired stock is blocked at POS when Block Expired is ON. Use Dispose to write off as damage.
-        </p>
+        <div className="flex flex-wrap items-center gap-3 -mt-1">
+          <p className="text-xs text-muted-foreground flex-1 min-w-[260px]">
+            Expired stock is blocked at POS when Block Expired is ON. Write it off as damage one lot at a time (Dispose), or all at once.
+          </p>
+          {expiredLots.length > 0 && (
+            <Button
+              size="sm"
+              variant={writeOffArmed ? "danger" : "outline"}
+              disabled={writingOff}
+              onClick={async () => {
+                // Two taps: the first arms the button so one accidental click writes nothing off.
+                if (!writeOffArmed) {
+                  setWriteOffArmed(true);
+                  window.setTimeout(() => setWriteOffArmed(false), 5000);
+                  return;
+                }
+                setWriteOffArmed(false);
+                setWritingOff(true);
+                try {
+                  const r = await api.post<{ lots: number; writtenOff: number; pendingApproval: number; failed: number; writtenOffValue: number }>("/inventory/lots/write-off-expired", {});
+                  const d = r.data;
+                  toast.success(
+                    `${d.writtenOff} lot${d.writtenOff === 1 ? "" : "s"} written off (LKR ${formatNumber(d.writtenOffValue)})` +
+                      (d.pendingApproval ? ` · ${d.pendingApproval} sent for approval` : "") +
+                      (d.failed ? ` · ${d.failed} failed` : ""),
+                  );
+                  void load();
+                } catch (e: unknown) {
+                  toast.error((e as Error).message ?? "Could not write off the expired stock");
+                } finally {
+                  setWritingOff(false);
+                }
+              }}
+            >
+              {writingOff ? "Writing off…" : writeOffArmed ? `Tap again: write off ${expiredLots.length} lot${expiredLots.length === 1 ? "" : "s"}` : `Write off all expired (${expiredLots.length})`}
+            </Button>
+          )}
+        </div>
       )}
 
       {section === "reconcile" && (

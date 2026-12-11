@@ -565,7 +565,7 @@ export function PosQuickGrnPanel({
                 disabled={supplierLoading || busy}
                 className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 transition-all hover:bg-white/10 disabled:opacity-50"
                 style={{ border: "1px solid var(--pos-border)", color: "var(--pos-muted)", background: "transparent" }}
-              >
+               aria-label="Refresh">
                 <RefreshCw className={`h-4 w-4 ${supplierLoading ? "animate-spin" : ""}`} />
               </button>
             </div>
@@ -645,7 +645,7 @@ export function PosQuickGrnPanel({
                         searchRef.current?.focus();
                       }}
                       className="p-1 rounded hover:bg-white/10"
-                    >
+                     aria-label="Close">
                       <X className="h-3.5 w-3.5" style={{ color: "var(--pos-muted)" }} />
                     </button>
                   ) : null}
@@ -767,18 +767,18 @@ export function PosQuickGrnPanel({
                           <p className="text-[11px] truncate" style={{ color: "var(--pos-muted)" }}>{l.sku}</p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <button type="button" onClick={() => updateGrnQuantity(l.variantId, Math.max(1, l.quantity - 1))} className="h-7 w-7 rounded flex items-center justify-center transition-all hover:opacity-80" style={{ background: "var(--pos-input)" }}>
+                          <button type="button" onClick={() => updateGrnQuantity(l.variantId, Math.max(1, l.quantity - 1))} className="h-7 w-7 rounded flex items-center justify-center transition-all hover:opacity-80" style={{ background: "var(--pos-input)" }} aria-label="Remove">
                             <Minus className="h-3.5 w-3.5 text-white" />
                           </button>
                           <span className="text-white text-sm font-bold w-7 text-center select-none tabular-nums">{l.quantity}</span>
-                          <button type="button" onClick={() => updateGrnQuantity(l.variantId, l.quantity + 1)} className="h-7 w-7 rounded flex items-center justify-center transition-all hover:opacity-80" style={{ background: "var(--pos-input)" }}>
+                          <button type="button" onClick={() => updateGrnQuantity(l.variantId, l.quantity + 1)} className="h-7 w-7 rounded flex items-center justify-center transition-all hover:opacity-80" style={{ background: "var(--pos-input)" }} aria-label="Add">
                             <Plus className="h-3.5 w-3.5 text-white" />
                           </button>
                           <button
                             type="button"
                             onClick={() => removeGrnItem(l.variantId)}
                             className="p-1 rounded hover:bg-white/10 ml-0.5"
-                          >
+                           aria-label="Delete">
                             <Trash2 className="h-3.5 w-3.5" style={{ color: "#ef4444" }} />
                           </button>
                         </div>

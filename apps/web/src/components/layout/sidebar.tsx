@@ -10,7 +10,7 @@ import {
   Package, Layers, Bookmark, Warehouse, Truck, ShoppingBag,
   Wallet, TrendingDown,   BarChart3, Zap, FileBarChart,
   UserCog, Building2, GitBranch, Settings, LogOut, Moon, ChevronLeft, ChevronRight,
-  Car, FileText, Wrench, KeyRound, Banknote, ClipboardList, Calendar, Cog, CalendarClock, Landmark, UserCheck, CalendarDays, Bell,
+  Car, FileText, Wrench, KeyRound, Banknote, ClipboardList, ClipboardCheck, Calendar, Cog, CalendarClock, Landmark, UserCheck, CalendarDays, Bell,
   ChevronDown, Scale, BookOpen, FileCheck, PackageCheck, ScrollText, Skull, Clock3, ArrowLeftRight, AlertTriangle, List, Clock, Shield, Briefcase, Tag, Undo2, Shirt,
   MapPin, Palette, DoorOpen, Ruler, Search, X, Sun,
 } from "lucide-react";
@@ -86,6 +86,10 @@ function useNavGroups(): NavGroup[] {
     { label: L["/inventory/dead-stock"] ?? "Dead Stock", href: "/inventory/dead-stock", icon: Skull },
     { label: L["/inventory/aging"] ?? "Stock Aging", href: "/inventory/aging", icon: Clock3 },
     { label: L["/inventory/transfers"] ?? "Stock Transfers", href: "/inventory/transfers", icon: ArrowLeftRight },
+    { label: L["/inventory/stock-take"] ?? "Stock Take", href: "/inventory/stock-take", icon: ClipboardCheck },
+    { label: L["/inventory/reorder"] ?? "Reorder", href: "/inventory/reorder", icon: ShoppingCart },
+    { label: L["/inventory/stock-balance"] ?? "Stock Balance", href: "/inventory/stock-balance", icon: Scale },
+    { label: L["/inventory/valuation"] ?? "Stock Valuation", href: "/inventory/valuation", icon: Wallet },
   ];
 
   const expiryChildren: NavItem[] = [

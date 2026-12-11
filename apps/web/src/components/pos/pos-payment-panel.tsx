@@ -266,7 +266,7 @@ export function PosPaymentPanel({
                   className="h-8 text-xs text-white flex-1"
                   style={{ background: "var(--pos-input)", borderColor: "var(--pos-border)" }} />
                 {state.paymentLines.length > 1 && (
-                  <button type="button" onClick={() => removeLine(idx)} className="p-1.5 rounded hover:bg-white/10">
+                  <button type="button" onClick={() => removeLine(idx)} className="p-1.5 rounded hover:bg-white/10" aria-label="Delete">
                     <Trash2 className="h-3.5 w-3.5" style={{ color: "#ef4444" }} />
                   </button>
                 )}

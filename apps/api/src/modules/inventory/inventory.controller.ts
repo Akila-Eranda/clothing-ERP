@@ -9,10 +9,15 @@ import { RequirePermissions } from '@/common/decorators/permissions.decorator';
 import { InventoryService } from './inventory.service';
 import {
   AdjustStockDto,
+  CreateStockCountDto,
   CreateTransferDto,
   LotAdjustDto,
+  PostStockCountDto,
+  SaveStockCountLinesDto,
   TransferStatusDto,
+  WriteOffExpiredDto,
 } from './inventory.dto';
+import { bypassesWorkflowApproval } from '@/shared/workflow-bypass.helper';
 import { OptionalNotesDto } from '@/common/dto/notes.dto';
 
 @ApiTags('Inventory')
@@ -107,16 +112,89 @@ export class InventoryController {
 
   @Post('cycle-count')
   @RequirePermissions('inventory:create')
-  @ApiOperation({ summary: 'Start cycle count session' })
-  startCycleCount(@CurrentUser() user: IAuthUser, @Body() body: OptionalNotesDto) {
-    return this.inventoryService.createStockCountSession(user.tenantId, user.branchId ?? '', user.id, body.notes);
+  @ApiOperation({ summary: 'Start a stock take (whole branch or one category); freezes the system quantities' })
+  startCycleCount(@CurrentUser() user: IAuthUser, @Body() body: CreateStockCountDto) {
+    return this.inventoryService.createStockCountSession(user.tenantId, user.branchId ?? '', user.id, body);
   }
 
   @Get('cycle-count')
   @RequirePermissions('inventory:read')
-  @ApiOperation({ summary: 'List cycle count sessions' })
+  @ApiOperation({ summary: 'Recent stock takes with progress' })
   listCycleCounts(@CurrentUser() user: IAuthUser) {
     return this.inventoryService.getStockCountSessions(user.tenantId, user.branchId ?? '');
+  }
+
+  @Get('cycle-count/:id')
+  @RequirePermissions('inventory:read')
+  @ApiOperation({ summary: 'One stock take with its lines (blind counts hide the system quantity from counters)' })
+  getCycleCount(@CurrentUser() user: IAuthUser, @Param('id') id: string) {
+    const roles = user.roles ?? [];
+    const canSeeSystem = bypassesWorkflowApproval(roles) || roles.includes('BRANCH_MANAGER');
+    return this.inventoryService.getStockCountSession(user.tenantId, user.branchId ?? '', id, canSeeSystem);
+  }
+
+  @Put('cycle-count/:id/lines')
+  @RequirePermissions('inventory:create')
+  @ApiOperation({ summary: 'Save counted quantities' })
+  saveCycleCountLines(@CurrentUser() user: IAuthUser, @Param('id') id: string, @Body() body: SaveStockCountLinesDto) {
+    return this.inventoryService.saveStockCountLines(user.tenantId, user.branchId ?? '', id, body.lines);
+  }
+
+  @Post('cycle-count/:id/post')
+  @RequirePermissions('inventory:update')
+  @ApiOperation({ summary: 'Post the stock take: apply every variance to the stock as an adjustment' })
+  postCycleCount(@CurrentUser() user: IAuthUser, @Param('id') id: string, @Body() body: PostStockCountDto) {
+    return this.inventoryService.postStockCount(user.tenantId, user.branchId ?? '', user.id, id, body);
+  }
+
+  @Post('cycle-count/:id/cancel')
+  @RequirePermissions('inventory:create')
+  @ApiOperation({ summary: 'Cancel an open stock take' })
+  cancelCycleCount(@CurrentUser() user: IAuthUser, @Param('id') id: string) {
+    return this.inventoryService.cancelStockCount(user.tenantId, user.branchId ?? '', user.id, id);
+  }
+
+  @Get('stock-balance')
+  @RequirePermissions('inventory:read')
+  @ApiOperation({ summary: 'Opening, movements and closing per item for a period, with items that do not balance' })
+  stockBalance(
+    @CurrentUser() user: IAuthUser,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('categoryId') categoryId?: string,
+    @Query('search') search?: string,
+    @Query('includeIdle') includeIdle?: string,
+    @Query('onlyIssues') onlyIssues?: string,
+  ) {
+    return this.inventoryService.getStockBalance(user.tenantId, user.branchId ?? '', {
+      from,
+      to,
+      categoryId: categoryId || undefined,
+      search: search || undefined,
+      includeIdle: includeIdle === '1' || includeIdle === 'true',
+      onlyIssues: onlyIssues === '1' || onlyIssues === 'true',
+    });
+  }
+
+  @Get('valuation')
+  @RequirePermissions('inventory:read')
+  @ApiOperation({ summary: 'Stock value at cost and at retail, by category' })
+  valuation(@CurrentUser() user: IAuthUser, @Query('categoryId') categoryId?: string) {
+    return this.inventoryService.getValuation(user.tenantId, user.branchId ?? '', categoryId || undefined);
+  }
+
+  @Get('reorder-plan')
+  @RequirePermissions('inventory:read')
+  @ApiOperation({ summary: 'What to reorder and how much (stock, on order, sales speed, supplier lead time)' })
+  reorderPlan(@CurrentUser() user: IAuthUser) {
+    return this.inventoryService.getReorderPlan(user.tenantId, user.branchId ?? '');
+  }
+
+  @Post('lots/write-off-expired')
+  @RequirePermissions('inventory:update')
+  @ApiOperation({ summary: 'Write off expired lots as damage (all of the branch, or the given lots)' })
+  writeOffExpired(@CurrentUser() user: IAuthUser, @Body() body: WriteOffExpiredDto) {
+    return this.inventoryService.writeOffExpired(user.tenantId, user.branchId ?? '', user.id, user.roles ?? [], body);
   }
 
   @Get('lots/expiry-dashboard')

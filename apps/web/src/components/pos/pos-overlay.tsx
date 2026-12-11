@@ -3836,9 +3836,9 @@ ${rows}
                           <p className="text-[11px] truncate" style={{color:"var(--pos-muted)"}}>{it.variantName} · SKU: {it.sku}</p>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          <button onClick={()=>setReturnItems(m=>{const n=new Map(m);const cur=n.get(it.variantId);if(cur&&cur.qty>0)n.set(it.variantId,{...cur,qty:cur.qty-1});return n;})} className="h-6 w-6 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}}><Minus className="h-3 w-3 text-white"/></button>
+                          <button onClick={()=>setReturnItems(m=>{const n=new Map(m);const cur=n.get(it.variantId);if(cur&&cur.qty>0)n.set(it.variantId,{...cur,qty:cur.qty-1});return n;})} className="h-6 w-6 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}} aria-label="Remove"><Minus className="h-3 w-3 text-white"/></button>
                           <span className="text-white text-xs font-bold w-6 text-center">{sel?.qty??0}</span>
-                          <button onClick={()=>setReturnItems(m=>{const n=new Map(m);const cur=n.get(it.variantId);if(cur&&cur.qty<cur.maxQty)n.set(it.variantId,{...cur,qty:cur.qty+1});return n;})} className="h-6 w-6 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}}><Plus className="h-3 w-3 text-white"/></button>
+                          <button onClick={()=>setReturnItems(m=>{const n=new Map(m);const cur=n.get(it.variantId);if(cur&&cur.qty<cur.maxQty)n.set(it.variantId,{...cur,qty:cur.qty+1});return n;})} className="h-6 w-6 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}} aria-label="Add"><Plus className="h-3 w-3 text-white"/></button>
                         </div>
                         <div className="text-right shrink-0 w-24">
                           <p className="text-white text-xs font-bold">LKR {formatNumber(it.unitPrice * (sel?.qty??0))}</p>
@@ -3886,9 +3886,9 @@ ${rows}
                             <PosProductThumb url={p.imageUrl} name={p.productName} light={lightUi} className="h-8 w-8 rounded-lg shrink-0 overflow-hidden" fallbackBg={getCardBg(p.color, lightUi)} iconClassName="h-4 w-4" />
                             <div className="flex-1 min-w-0"><p className="text-white text-[11px] font-semibold truncate">{p.productName}</p><p className="text-[11px] truncate" style={{color:"var(--pos-muted)"}}>{p.variantName} · {p.sku}</p></div>
                             <div className="flex items-center gap-1 shrink-0">
-                              <button onClick={()=>setExchangeItems(m=>{const n=new Map(m);const cur=n.get(p.variantId);if(cur&&cur.qty>0)n.set(p.variantId,{...cur,qty:cur.qty-1});return n;})} className="h-5 w-5 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}}><Minus className="h-2.5 w-2.5 text-white"/></button>
+                              <button onClick={()=>setExchangeItems(m=>{const n=new Map(m);const cur=n.get(p.variantId);if(cur&&cur.qty>0)n.set(p.variantId,{...cur,qty:cur.qty-1});return n;})} className="h-5 w-5 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}} aria-label="Remove"><Minus className="h-2.5 w-2.5 text-white"/></button>
                               <span className="text-white text-xs font-bold w-4 text-center">{ex?.qty??0}</span>
-                              <button onClick={()=>setExchangeItems(m=>{const n=new Map(m);const cur=n.get(p.variantId);n.set(p.variantId,{qty:(cur?.qty??0)+1,unitPrice:p.unitPrice,name:`${p.productName} ${p.variantName}`.trim(),maxQty:p.stock});return n;})} className="h-5 w-5 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}}><Plus className="h-2.5 w-2.5 text-white"/></button>
+                              <button onClick={()=>setExchangeItems(m=>{const n=new Map(m);const cur=n.get(p.variantId);n.set(p.variantId,{qty:(cur?.qty??0)+1,unitPrice:p.unitPrice,name:`${p.productName} ${p.variantName}`.trim(),maxQty:p.stock});return n;})} className="h-5 w-5 rounded flex items-center justify-center" style={{background:"var(--pos-input)"}} aria-label="Add"><Plus className="h-2.5 w-2.5 text-white"/></button>
                             </div>
                             <p className="text-[11px] font-bold shrink-0" style={{color:"var(--pos-price)"}}>LKR {formatNumber(p.unitPrice)}</p>
                           </div>
@@ -5161,7 +5161,7 @@ ${rows}
                       <p className="text-[11px] uppercase tracking-wide font-bold" style={{color:"var(--pos-text-soft)"}}>Pay</p>
                       <p className="pos-checkout-pay-total text-lg font-bold tabular-nums leading-none" data-pos-price="" style={{color:"var(--pos-price)"}}>LKR {formatNumber(totalAmt)}</p>
                     </div>
-                    <button type="button" disabled={checkoutLoading} onClick={() => setCheckoutOpen(false)} className="p-1.5 rounded-lg hover:bg-white/10">
+                    <button type="button" disabled={checkoutLoading} onClick={() => setCheckoutOpen(false)} className="p-1.5 rounded-lg hover:bg-white/10" aria-label="Close">
                       <X className="h-4 w-4" style={{color:"var(--pos-muted)"}}/>
                     </button>
                   </div>
@@ -6173,7 +6173,7 @@ ${rows}
                   </div>
                   <kbd className="text-[11px] font-mono rounded-md px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)" }}>L</kbd>
                 </div>
-                <button type="button" onClick={() => { setShowReload(false); setReloadPhone(""); }} className="p-2 rounded-xl transition-colors hover:bg-black/5" style={{ color: "var(--pos-muted)" }}>
+                <button type="button" onClick={() => { setShowReload(false); setReloadPhone(""); }} className="p-2 rounded-xl transition-colors hover:bg-black/5" style={{ color: "var(--pos-muted)" }} aria-label="Close">
                   <X className="h-4 w-4" />
                 </button>
               </div>
@@ -6238,7 +6238,7 @@ ${rows}
                   </div>
                   <kbd className="text-[11px] font-mono rounded-md px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)" }}>N</kbd>
                 </div>
-                <button type="button" onClick={closeRegisterCustomer} className="p-2 rounded-xl transition-colors hover:bg-black/5" style={{ color: "var(--pos-muted)" }}>
+                <button type="button" onClick={closeRegisterCustomer} className="p-2 rounded-xl transition-colors hover:bg-black/5" style={{ color: "var(--pos-muted)" }} aria-label="Close">
                   <X className="h-4 w-4" />
                 </button>
               </div>
@@ -6381,7 +6381,7 @@ ${rows}
                   <h2 className="text-white font-bold text-sm">New Product</h2>
                   <kbd className="text-[11px] font-mono rounded px-1.5 py-0.5 ml-1" style={{ background: "var(--pos-kbd)", color: "var(--pos-muted)", border: "1px solid var(--pos-border)" }}>Q</kbd>
                 </div>
-                <button type="button" onClick={() => setShowQuickProduct(false)} className="p-1.5 rounded-lg hover:bg-white/10">
+                <button type="button" onClick={() => setShowQuickProduct(false)} className="p-1.5 rounded-lg hover:bg-white/10" aria-label="Close">
                   <X className="h-4 w-4" style={{ color: "var(--pos-muted)" }} />
                 </button>
               </div>
@@ -6470,7 +6470,7 @@ ${rows}
                   <Keyboard className="h-4 w-4" style={{color:"var(--pos-accent)"}}/>
                   <span className="text-white font-bold text-sm">Keyboard — full POS</span>
                 </div>
-                <button onClick={()=>setShowShortcuts(false)} className="p-1 rounded hover:bg-white/10"><X className="h-4 w-4" style={{color:"var(--pos-muted)"}}/></button>
+                <button onClick={()=>setShowShortcuts(false)} className="p-1 rounded hover:bg-white/10" aria-label="Close"><X className="h-4 w-4" style={{color:"var(--pos-muted)"}}/></button>
               </div>
               <div className="grid sm:grid-cols-2 gap-5">
                 {POS_SHORTCUT_SECTIONS.map((section) => (

@@ -219,7 +219,7 @@ export function PosQuickProductPanel({
               disabled={suppliersLoading || busy}
               className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 transition-all hover:bg-white/10 disabled:opacity-50"
               style={{ border: "1px solid var(--pos-border)", color: "var(--pos-muted)", background: "transparent" }}
-            >
+             aria-label="Refresh">
               <RefreshCw className={`h-4 w-4 ${suppliersLoading ? "animate-spin" : ""}`} />
             </button>
           </div>

@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { parseQty } from "@/lib/utils";
 import { useShopProfile, hasExpiryTracking, hasBatchTracking } from "@/lib/use-shop-profile";
 import { useAuthStore } from "@/stores/auth-store";
+import { reasonRequired, reasonsFor, withReason } from "@/lib/stock-reasons";
 import { bypassesWorkflowApproval } from "@/lib/workflow-access";
 
 export interface InventoryItem {
@@ -59,6 +60,7 @@ export function StockAdjustModal({ open, onClose, onAdjusted, item }: Props) {
   const [expiryDate, setExpiryDate]     = useState("");
   const [manufactureDate, setManufactureDate] = useState("");
   const [notes, setNotes]               = useState("");
+  const [reason, setReason]             = useState("");
   const [loading, setLoading]           = useState(false);
 
   useEffect(() => {
@@ -69,8 +71,12 @@ export function StockAdjustModal({ open, onClose, onAdjusted, item }: Props) {
       setExpiryDate("");
       setManufactureDate("");
       setNotes("");
+      setReason("");
     }
   }, [open, item]);
+
+  // A reason of one kind of adjustment does not carry over to another.
+  useEffect(() => { setReason(""); }, [movementType]);
 
   const handleClose = () => { onClose(); };
 
@@ -78,6 +84,7 @@ export function StockAdjustModal({ open, onClose, onAdjusted, item }: Props) {
     if (!item) return;
     const qty = parseQty(quantity, NaN);
     if (isNaN(qty) || qty < 0) { toast.error("Enter a valid quantity"); return; }
+    if (reasonRequired(movementType) && !reason) { toast.error("Choose a reason for this adjustment"); return; }
     setLoading(true);
     try {
       const needsApproval = !adminBypass && (movementType === "ADJUSTMENT" || movementType === "DAMAGE");
@@ -86,7 +93,7 @@ export function StockAdjustModal({ open, onClose, onAdjusted, item }: Props) {
         variantId: item.variantId,
         quantity: qty,
         movementType,
-        notes: notes || undefined,
+        notes: withReason(reason, notes),
         ...(showBatch && batchNumber ? { batchNumber } : {}),
         ...(showExpiry && expiryDate ? { expiryDate } : {}),
         ...((showBatch || showExpiry) && manufactureDate ? { manufactureDate } : {}),
@@ -105,6 +112,7 @@ export function StockAdjustModal({ open, onClose, onAdjusted, item }: Props) {
 
   if (!open || !item) return null;
 
+  // Changing the kind of adjustment clears a reason that no longer applies.
   const selected = MOVEMENT_TYPES.find((m) => m.value === movementType);
 
   return (
@@ -120,7 +128,7 @@ export function StockAdjustModal({ open, onClose, onAdjusted, item }: Props) {
             <h2 className="text-base font-bold">Stock Adjustment</h2>
             <p className="text-xs text-muted-foreground truncate">{item.variant.product.name} — {item.variant.name}</p>
           </div>
-          <button onClick={handleClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors shrink-0">
+          <button onClick={handleClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors shrink-0" aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -206,6 +214,18 @@ export function StockAdjustModal({ open, onClose, onAdjusted, item }: Props) {
                   <Input type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} />
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Reason */}
+          {reasonsFor(movementType).length > 0 && (
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Reason {reasonRequired(movementType) ? <span className="text-destructive-text">*</span> : null}</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {reasonsFor(movementType).map((r) => (
+                  <Button key={r} type="button" size="sm" variant={reason === r ? "success" : "chip"} onClick={() => setReason(reason === r ? "" : r)} aria-pressed={reason === r}>{r}</Button>
+                ))}
+              </div>
             </div>
           )}
 

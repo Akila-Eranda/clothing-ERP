@@ -230,7 +230,7 @@ export function StockTransferModal({ open, onClose, onCreated, stock, currentBra
             <h2 className="text-base font-bold">New Stock Transfer</h2>
             <p className="text-xs text-muted-foreground">Select multiple products and transfer quantities</p>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors shrink-0">
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors shrink-0" aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -385,7 +385,7 @@ export function StockTransferModal({ open, onClose, onCreated, stock, currentBra
                       onChange={(e) => updateQty(idx, parseQty(e.target.value, 1) || 1)}
                       className="w-20 h-8 text-center"
                     />
-                    <button type="button" onClick={() => removeItem(idx)} className="p-1 rounded hover:bg-muted">
+                    <button type="button" onClick={() => removeItem(idx)} className="p-1 rounded hover:bg-muted" aria-label="Delete">
                       <Trash2 className="h-3.5 w-3.5 text-destructive-text" />
                     </button>
                   </div>

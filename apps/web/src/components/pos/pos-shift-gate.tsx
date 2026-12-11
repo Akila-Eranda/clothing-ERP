@@ -369,7 +369,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
             </div>
           </div>
           {onClose && (
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10">
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10" aria-label="Close">
               <X className="h-4 w-4" style={{ color: "var(--pos-muted)" }} />
             </button>
           )}

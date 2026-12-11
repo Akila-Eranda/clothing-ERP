@@ -129,7 +129,7 @@ export function LotActionModal({ open, mode, lot, onClose, onDone }: Props) {
             onClick={onClose}
             disabled={loading}
             className="p-1.5 rounded-lg hover:bg-muted transition-colors"
-          >
+           aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>

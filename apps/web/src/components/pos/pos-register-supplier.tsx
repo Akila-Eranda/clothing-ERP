@@ -102,7 +102,7 @@ export function PosRegisterSupplier({ disabled, onRegistered }: Props) {
           disabled={busy}
           className="p-1 rounded-lg hover:bg-white/10 disabled:opacity-50"
           style={{ color: "var(--pos-muted)" }}
-        >
+         aria-label="Close">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>

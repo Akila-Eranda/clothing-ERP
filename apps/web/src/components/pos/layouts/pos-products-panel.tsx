@@ -381,7 +381,7 @@ export function PosProductsPanel(props: Props) {
           >
             <span className="text-base font-bold text-white">Recent Scan</span>
             {recentScans.length > 0 && (
-              <button type="button" onClick={onClearRecent} className="p-1 rounded hover:bg-white/10">
+              <button type="button" onClick={onClearRecent} className="p-1 rounded hover:bg-white/10" aria-label="Delete">
                 <Trash2 className="h-4 w-4" style={{ color: "var(--pos-muted)" }} />
               </button>
             )}

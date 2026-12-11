@@ -1153,6 +1153,11 @@ model StockCountSession {
   notes       String?
   countedBy   String?
   postedAt    DateTime?
+  /// Blind count: the counters do not see the system quantity until the count is posted.
+  blind       Boolean          @default(false)
+  /// Count only this category (an aisle / department); null = everything in the branch.
+  categoryId  String?
+  postedBy    String?
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
@@ -1174,7 +1179,13 @@ model StockCountLine {
   countedQty       Float @default(dbgenerated("'NaN'::double precision")) @map("countedQtyDec")
   /// Expand/contract: INTEGER column kept for older app versions; synced by DB trigger. Do not write from new code.
   countedQtyLegacy Int   @default(0) @map("countedQty")
-  variance         Int
+  /// Counted minus system (can be fractional for weighed goods).
+  variance         Float
+  /// False until somebody actually counted the item (countedQty alone cannot tell "counted 5" from "not counted").
+  counted          Boolean @default(false)
+  /// Cost per unit when the count started: values the variance.
+  unitCost         Float   @default(0)
+  note             String?
 
   session StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   variant ProductVariant    @relation(fields: [variantId], references: [id])

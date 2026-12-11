@@ -44,6 +44,12 @@ import {
   LotAdjustDto,
 } from './inventory.dto';
 import { formatShelfLocationLabel } from '@/modules/clothing/clothing.helpers';
+import {
+  countEntryError, isOpenCount, lineVariance, plannedAdjustment, round3, summarizeCount, type CountEntry,
+} from './stock-count.helper';
+import { buildValuation, type ValuationRow } from './inventory-valuation.helper';
+import { reorderVerdict } from './inventory-reorder.helper';
+import { buildBalanceRows, parseDayRange, summarizeBalance } from './stock-balance.helper';
 
 type DbClient = PrismaService | Prisma.TransactionClient;
 
@@ -1022,38 +1028,646 @@ export class InventoryService {
     });
   }
 
-  async createStockCountSession(tenantId: string, branchId: string, userId: string, notes?: string) {
-    const stock = await this.prisma.inventory.findMany({
-      where: { tenantId, branchId },
-      select: { variantId: true, quantity: true },
+  // ───────────────────────── Stock take (cycle count) ─────────────────────────
+
+  /**
+   * Starts a count: freezes the system quantity (and cost) of every item in scope (the whole branch, or one
+   * category / aisle). Nothing is counted yet, so no item looks "counted" by accident.
+   */
+  async createStockCountSession(
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    opts: { notes?: string; blind?: boolean; categoryId?: string } = {},
+  ) {
+    const effectiveBranch = branchId || (await this.resolveBranchId(tenantId, branchId));
+    const warehouseId = await this.resolveWarehouseId(tenantId, effectiveBranch, undefined, this.prisma);
+    const open = await this.prisma.stockCountSession.count({
+      where: { tenantId, branchId: effectiveBranch, status: StockCountStatus.IN_PROGRESS, categoryId: opts.categoryId ?? null },
     });
+    if (open > 0) {
+      throw new ConflictException(
+        opts.categoryId
+          ? 'A count for this category is already in progress. Finish or cancel it first.'
+          : 'A full count is already in progress. Finish or cancel it first.',
+      );
+    }
+    const stock = await this.prisma.inventory.findMany({
+      where: {
+        tenantId,
+        branchId: effectiveBranch,
+        warehouseId,
+        ...(opts.categoryId ? { variant: { product: { categoryId: opts.categoryId } } } : {}),
+      },
+      select: {
+        variantId: true,
+        quantity: true,
+        avgCost: true,
+        lastCost: true,
+        variant: { select: { costPrice: true } },
+      },
+    });
+    if (!stock.length) throw new BadRequestException('There is no stock in this scope to count.');
     return this.prisma.stockCountSession.create({
       data: {
         tenantId,
-        branchId,
+        branchId: effectiveBranch,
+        warehouseId,
         countedBy: userId,
-        notes,
+        notes: opts.notes?.trim() || undefined,
+        blind: !!opts.blind,
+        categoryId: opts.categoryId || undefined,
         status: StockCountStatus.IN_PROGRESS,
         lines: {
           create: stock.map((s) => ({
             variantId: s.variantId,
             systemQty: s.quantity,
-            countedQty: s.quantity,
+            countedQty: 0,
+            counted: false,
             variance: 0,
+            unitCost: s.avgCost > 0 ? s.avgCost : s.lastCost > 0 ? s.lastCost : (s.variant?.costPrice ?? 0),
           })),
         },
       },
-      include: { lines: { include: { variant: { include: { product: true } } } } },
+      select: { id: true, status: true, blind: true, categoryId: true, notes: true, createdAt: true },
     });
   }
 
+  /** Recent counts with their progress (no lines: a full-shop count can have thousands). */
   async getStockCountSessions(tenantId: string, branchId: string) {
-    return this.prisma.stockCountSession.findMany({
-      where: { tenantId, branchId },
-      include: { lines: true },
+    const effectiveBranch = branchId || (await this.resolveBranchId(tenantId, branchId));
+    const sessions = await this.prisma.stockCountSession.findMany({
+      where: { tenantId, branchId: effectiveBranch },
       orderBy: { createdAt: 'desc' },
-      take: 20,
+      take: 30,
     });
+    if (!sessions.length) return [];
+    const grouped = await this.prisma.stockCountLine.groupBy({
+      by: ['sessionId', 'counted'],
+      where: { sessionId: { in: sessions.map((s) => s.id) } },
+      _count: { _all: true },
+    });
+    const categories = sessions.some((s) => s.categoryId)
+      ? await this.prisma.category.findMany({
+          where: { tenantId, id: { in: sessions.map((s) => s.categoryId).filter((x): x is string => !!x) } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const catName = new Map(categories.map((c) => [c.id, c.name]));
+    return sessions.map((s) => {
+      const total = grouped.filter((g) => g.sessionId === s.id).reduce((a, g) => a + g._count._all, 0);
+      const counted = grouped.find((g) => g.sessionId === s.id && g.counted)?._count._all ?? 0;
+      return {
+        id: s.id,
+        status: s.status,
+        blind: s.blind,
+        notes: s.notes,
+        categoryName: s.categoryId ? catName.get(s.categoryId) ?? 'Category' : null,
+        createdAt: s.createdAt,
+        postedAt: s.postedAt,
+        lines: total,
+        counted,
+        progressPercent: total ? Math.round((counted / total) * 100) : 0,
+      };
+    });
+  }
+
+  /**
+   * One count with every line. A blind count that is still open hides the system quantity and the variance
+   * from people who may not see them (counters count what is on the shelf, not what the system expects).
+   */
+  async getStockCountSession(tenantId: string, branchId: string, id: string, canSeeSystem: boolean) {
+    const session = await this.prisma.stockCountSession.findFirst({
+      where: { id, tenantId, ...(branchId ? { branchId } : {}) },
+      include: {
+        lines: {
+          include: {
+            variant: {
+              select: {
+                sku: true,
+                barcode: true,
+                name: true,
+                product: { select: { name: true, unit: true, category: { select: { name: true } } } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!session) throw new NotFoundException('Stock count not found');
+    const hide = session.blind && session.status === StockCountStatus.IN_PROGRESS && !canSeeSystem;
+    const rows = session.lines
+      .map((l) => ({
+        id: l.id,
+        variantId: l.variantId,
+        productName: l.variant.product?.name ?? l.variant.name,
+        variantName: l.variant.name,
+        sku: l.variant.sku,
+        barcode: l.variant.barcode,
+        unit: l.variant.product?.unit ?? null,
+        categoryName: l.variant.product?.category?.name ?? null,
+        systemQty: hide ? null : l.systemQty,
+        countedQty: l.counted ? l.countedQty : null,
+        counted: l.counted,
+        variance: hide ? null : l.counted ? lineVariance(l.systemQty, l.countedQty) : null,
+        unitCost: hide ? null : l.unitCost,
+        note: l.note,
+      }))
+      .sort((a, b) => a.productName.localeCompare(b.productName));
+    return {
+      id: session.id,
+      status: session.status,
+      blind: session.blind,
+      hidden: hide,
+      notes: session.notes,
+      createdAt: session.createdAt,
+      postedAt: session.postedAt,
+      summary: hide
+        ? null
+        : summarizeCount(session.lines.map((l) => ({ systemQty: l.systemQty, countedQty: l.countedQty, counted: l.counted, unitCost: l.unitCost }))),
+      progress: {
+        lines: session.lines.length,
+        counted: session.lines.filter((l) => l.counted).length,
+      },
+      lines: rows,
+    };
+  }
+
+  /** Saves counted quantities (a scan / keystroke at a time or in a batch). Only an open count takes counts. */
+  async saveStockCountLines(tenantId: string, branchId: string, id: string, entries: CountEntry[]) {
+    const session = await this.prisma.stockCountSession.findFirst({
+      where: { id, tenantId, ...(branchId ? { branchId } : {}) },
+      select: { id: true, status: true },
+    });
+    if (!session) throw new NotFoundException('Stock count not found');
+    if (!isOpenCount(session.status)) throw new BadRequestException('This count is closed.');
+    if (!entries.length) return { saved: 0 };
+    if (entries.length > 500) throw new BadRequestException('Send at most 500 counts at a time.');
+    for (const e of entries) {
+      const err = countEntryError(e);
+      if (err) throw new BadRequestException(err);
+    }
+    // The last value for an item in this request wins.
+    const byVariant = new Map(entries.map((e) => [e.variantId, e]));
+    let saved = 0;
+    await this.prisma.$transaction(async (tx) => {
+      for (const e of byVariant.values()) {
+        const line = await tx.stockCountLine.findFirst({ where: { sessionId: id, variantId: e.variantId }, select: { id: true, systemQty: true } });
+        if (!line) throw new BadRequestException('An item is not part of this count.');
+        await tx.stockCountLine.update({
+          where: { id: line.id },
+          data: {
+            countedQty: round3(e.countedQty),
+            counted: true,
+            variance: lineVariance(line.systemQty, e.countedQty),
+            ...(e.note !== undefined ? { note: e.note?.trim() || null } : {}),
+          },
+        });
+        saved += 1;
+      }
+    });
+    return { saved };
+  }
+
+  /**
+   * Posts the count: every variance is applied to the stock as an ADJUSTMENT referenced to this count (so the ledger
+   * shows who / which count / why), relative to what is on hand now. Needs the count to be open; posting twice is
+   * refused, and each line's adjustment is idempotent so a retry after a timeout cannot adjust twice.
+   */
+  async postStockCount(
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    id: string,
+    opts: { uncountedAsZero?: boolean; note?: string } = {},
+  ) {
+    const session = await this.prisma.stockCountSession.findFirst({
+      where: { id, tenantId, ...(branchId ? { branchId } : {}) },
+      include: { lines: true },
+    });
+    if (!session) throw new NotFoundException('Stock count not found');
+    if (!isOpenCount(session.status)) throw new BadRequestException('This count is already closed.');
+    const uncountedAsZero = !!opts.uncountedAsZero;
+    if (!uncountedAsZero && !session.lines.some((l) => l.counted)) {
+      throw new BadRequestException('Nothing has been counted yet.');
+    }
+    const warehouseId = session.warehouseId ?? (await this.resolveWarehouseId(tenantId, session.branchId, undefined, this.prisma));
+    const summary = summarizeCount(
+      session.lines.map((l) => ({ systemQty: l.systemQty, countedQty: l.countedQty, counted: l.counted, unitCost: l.unitCost })),
+      uncountedAsZero,
+    );
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        // Claim the count: a second post (double click, two managers) finds it closed and stops here.
+        const claimed = await tx.stockCountSession.updateMany({
+          where: { id, tenantId, status: { in: [StockCountStatus.IN_PROGRESS, StockCountStatus.DRAFT] } },
+          data: { status: StockCountStatus.POSTED, postedAt: new Date(), postedBy: userId },
+        });
+        if (claimed.count !== 1) throw new ConflictException('This count was already posted.');
+        let adjusted = 0;
+        for (const l of session.lines) {
+          const current = await tx.inventory.findFirst({ where: { tenantId, warehouseId, variantId: l.variantId }, select: { quantity: true } });
+          const plan = plannedAdjustment(
+            { systemQty: l.systemQty, countedQty: l.countedQty, counted: l.counted, unitCost: l.unitCost },
+            current?.quantity ?? 0,
+            uncountedAsZero,
+          );
+          if (!plan) continue;
+          await this.adjustStock(
+            tenantId,
+            session.branchId,
+            userId,
+            {
+              variantId: l.variantId,
+              quantity: plan.newQty,
+              movementType: StockMovementType.ADJUSTMENT,
+              referenceType: 'StockCount',
+              referenceId: session.id,
+              notes: `Stock take${opts.note?.trim() ? `: ${opts.note.trim()}` : ''}${l.note ? ` (${l.note})` : ''}`.slice(0, 250),
+              warehouseId,
+              clientRequestId: `sc-${session.id}-${l.id}`.slice(0, 64),
+            },
+            tx,
+          );
+          adjusted += 1;
+        }
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            userId,
+            action: 'STOCK_COUNT_POSTED',
+            resource: 'stock_count',
+            resourceId: session.id,
+            newData: { adjustedLines: adjusted, uncountedAsZero, ...summary, note: opts.note ?? null } as Prisma.InputJsonValue,
+          },
+        });
+        return { adjusted };
+      },
+      { timeout: 300_000, maxWait: 15_000 },
+    );
+    return { id: session.id, status: StockCountStatus.POSTED, adjustedLines: result.adjusted, summary };
+  }
+
+  async cancelStockCount(tenantId: string, branchId: string, userId: string, id: string) {
+    const claimed = await this.prisma.stockCountSession.updateMany({
+      where: { id, tenantId, ...(branchId ? { branchId } : {}), status: { in: [StockCountStatus.IN_PROGRESS, StockCountStatus.DRAFT] } },
+      data: { status: StockCountStatus.CANCELLED },
+    });
+    if (claimed.count !== 1) throw new BadRequestException('Only a count that is still open can be cancelled.');
+    await this.prisma.auditLog.create({
+      data: { tenantId, userId, action: 'STOCK_COUNT_CANCELLED', resource: 'stock_count', resourceId: id },
+    });
+    return { id, status: StockCountStatus.CANCELLED };
+  }
+
+  // ───────────────────────── Valuation, reorder plan, expired write-off ─────────────────────────
+
+  /** Stock value at cost and at retail for the branch (by category, with the biggest items). */
+  async getValuation(tenantId: string, branchId: string, categoryId?: string) {
+    const effectiveBranch = branchId || (await this.resolveBranchId(tenantId, branchId));
+    const rows = await this.prisma.inventory.findMany({
+      where: {
+        tenantId,
+        branchId: effectiveBranch,
+        ...(categoryId ? { variant: { product: { categoryId } } } : {}),
+      },
+      select: {
+        variantId: true,
+        quantity: true,
+        avgCost: true,
+        lastCost: true,
+        variant: {
+          select: {
+            sku: true,
+            costPrice: true,
+            sellingPrice: true,
+            product: { select: { name: true, categoryId: true, category: { select: { name: true } } } },
+          },
+        },
+      },
+      take: 50_000,
+    });
+    // The same item can sit in several warehouses of the branch: value it once, quantities added up.
+    const byVariant = new Map<string, ValuationRow>();
+    for (const r of rows) {
+      const cur = byVariant.get(r.variantId);
+      if (cur) {
+        cur.quantity += r.quantity;
+        if (r.avgCost > 0 && cur.avgCost <= 0) cur.avgCost = r.avgCost;
+        if (r.lastCost > 0 && cur.lastCost <= 0) cur.lastCost = r.lastCost;
+      } else {
+        byVariant.set(r.variantId, {
+          variantId: r.variantId,
+          productName: r.variant.product?.name ?? r.variant.sku,
+          sku: r.variant.sku,
+          categoryId: r.variant.product?.categoryId ?? null,
+          categoryName: r.variant.product?.category?.name ?? null,
+          quantity: r.quantity,
+          avgCost: r.avgCost,
+          lastCost: r.lastCost,
+          cardCost: r.variant.costPrice ?? 0,
+          sellingPrice: r.variant.sellingPrice ?? 0,
+        });
+      }
+    }
+    return { asOf: new Date().toISOString(), ...buildValuation([...byVariant.values()]) };
+  }
+
+  /**
+   * What to reorder: items that are out, below their reorder point, or will run out before a delivery could arrive
+   * (from the last 30 days of sales). Stock already on order counts as stock. Each line carries the preferred
+   * supplier, its lead time, minimum order and last buying price, so draft purchase orders can be made per supplier.
+   */
+  async getReorderPlan(tenantId: string, branchId: string) {
+    const effectiveBranch = branchId || (await this.resolveBranchId(tenantId, branchId));
+    const lookbackDays = 30;
+    const since = new Date(Date.now() - lookbackDays * 86_400_000);
+
+    const [stock, sold, onOrderRows] = await Promise.all([
+      this.prisma.inventory.findMany({
+        where: { tenantId, branchId: effectiveBranch },
+        select: {
+          variantId: true,
+          quantity: true,
+          reservedQty: true,
+          reorderPoint: true,
+          maxStockLevel: true,
+          avgCost: true,
+          lastCost: true,
+          variant: {
+            select: {
+              sku: true,
+              name: true,
+              costPrice: true,
+              product: { select: { name: true, unit: true, allowDecimalSelling: true, category: { select: { name: true } } } },
+            },
+          },
+        },
+        take: 20_000,
+      }),
+      this.prisma.saleItem.groupBy({
+        by: ['variantId'],
+        where: {
+          variantId: { not: null },
+          sale: { tenantId, branchId: effectiveBranch, status: { in: ['COMPLETED', 'PARTIALLY_REFUNDED'] }, invoiceDate: { gte: since } },
+        },
+        _sum: { quantity: true },
+      }),
+      this.prisma.purchaseOrderItem.findMany({
+        where: {
+          purchase: {
+            tenantId,
+            OR: [{ branchId: effectiveBranch }, { branchId: null }],
+            status: { in: ['PENDING_APPROVAL', 'SENT', 'CONFIRMED', 'PARTIALLY_RECEIVED'] },
+          },
+        },
+        select: { variantId: true, orderedQty: true, freeQty: true, receivedQty: true },
+      }),
+    ]);
+
+    const dailyByVariant = new Map<string, number>();
+    for (const s of sold) if (s.variantId) dailyByVariant.set(s.variantId, (s._sum.quantity ?? 0) / lookbackDays);
+    const onOrderByVariant = new Map<string, number>();
+    for (const o of onOrderRows) {
+      const out = Math.max(0, (o.orderedQty ?? 0) + (o.freeQty ?? 0) - (o.receivedQty ?? 0));
+      onOrderByVariant.set(o.variantId, (onOrderByVariant.get(o.variantId) ?? 0) + out);
+    }
+
+    // One row per item (several warehouses add up).
+    type Agg = { variantId: string; onHand: number; reserved: number; reorderPoint: number; maxStock: number; avgCost: number; lastCost: number; row: (typeof stock)[number] };
+    const agg = new Map<string, Agg>();
+    for (const r of stock) {
+      const cur = agg.get(r.variantId);
+      if (cur) {
+        cur.onHand += r.quantity;
+        cur.reserved += r.reservedQty;
+        cur.reorderPoint = Math.max(cur.reorderPoint, r.reorderPoint);
+        cur.maxStock = Math.max(cur.maxStock, r.maxStockLevel);
+      } else {
+        agg.set(r.variantId, { variantId: r.variantId, onHand: r.quantity, reserved: r.reservedQty, reorderPoint: r.reorderPoint, maxStock: r.maxStockLevel, avgCost: r.avgCost, lastCost: r.lastCost, row: r });
+      }
+    }
+
+    const candidates = [...agg.values()].filter((a) => {
+      const daily = dailyByVariant.get(a.variantId) ?? 0;
+      return a.reorderPoint > 0 || a.maxStock > 0 || daily > 0 || a.onHand <= 0;
+    });
+    const assignments = candidates.length
+      ? await this.prisma.supplierProductAssignment.findMany({
+          where: { tenantId, isActive: true, variantId: { in: candidates.map((c) => c.variantId) } },
+          include: { supplier: { select: { id: true, name: true } } },
+          orderBy: [{ isPreferred: 'desc' }, { updatedAt: 'desc' }],
+        })
+      : [];
+    const supplierOf = new Map<string, (typeof assignments)[number]>();
+    for (const a of assignments) if (!supplierOf.has(a.variantId)) supplierOf.set(a.variantId, a);
+
+    const lines = candidates
+      .map((a) => {
+        const asg = supplierOf.get(a.variantId);
+        const daily = dailyByVariant.get(a.variantId) ?? 0;
+        const onOrder = onOrderByVariant.get(a.variantId) ?? 0;
+        const available = Math.round((a.onHand - a.reserved) * 1000) / 1000;
+        const verdict = reorderVerdict({
+          available,
+          onOrder,
+          reorderPoint: a.reorderPoint,
+          maxStock: a.maxStock,
+          dailySales: daily,
+          leadTimeDays: asg?.leadTimeDays ?? 3,
+          minOrderQty: asg?.minOrderQty ?? null,
+          wholeUnits: !a.row.variant.product?.allowDecimalSelling,
+        });
+        const unitCost = asg?.lastBuyingPrice ?? (a.avgCost > 0 ? a.avgCost : a.lastCost > 0 ? a.lastCost : (a.row.variant.costPrice ?? 0));
+        return {
+          variantId: a.variantId,
+          productName: a.row.variant.product?.name ?? a.row.variant.name,
+          variantName: a.row.variant.name,
+          sku: a.row.variant.sku,
+          unit: a.row.variant.product?.unit ?? null,
+          categoryName: a.row.variant.product?.category?.name ?? null,
+          onHand: a.onHand,
+          available,
+          onOrder,
+          reorderPoint: a.reorderPoint,
+          dailySales: Math.round(daily * 100) / 100,
+          daysOfCover: verdict.daysOfCover,
+          status: verdict.status,
+          suggestedQty: verdict.suggestedQty,
+          supplierId: asg?.supplier.id ?? null,
+          supplierName: asg?.supplier.name ?? null,
+          leadTimeDays: asg?.leadTimeDays ?? null,
+          minOrderQty: asg?.minOrderQty ?? null,
+          unitCost: Math.round(unitCost * 100) / 100,
+        };
+      })
+      .filter((l) => l.status !== 'OK' && l.suggestedQty > 0);
+    const rank = { OUT: 0, COVER_LOW: 1, BELOW_POINT: 2, OK: 3 } as const;
+    lines.sort((x, y) => rank[x.status] - rank[y.status] || (x.daysOfCover ?? 999) - (y.daysOfCover ?? 999));
+    return { lookbackDays, lines: lines.slice(0, 500) };
+  }
+
+  /**
+   * Writes off expired stock as DAMAGE, lot by lot (through the same path as a manual lot disposal, so approvals,
+   * the ledger and lot quantities stay consistent). `lotIds` limits it; without it every expired lot of the branch.
+   */
+  async writeOffExpired(
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    userRoles: string[],
+    opts: { lotIds?: string[]; note?: string } = {},
+  ) {
+    const effectiveBranch = branchId || (await this.resolveBranchId(tenantId, branchId));
+    const lots = await this.prisma.inventoryLot.findMany({
+      where: {
+        tenantId,
+        branchId: effectiveBranch,
+        isActive: true,
+        quantity: { gt: 0 },
+        expiryDate: { lt: startOfLocalDay(new Date()) },
+        ...(opts.lotIds?.length ? { id: { in: opts.lotIds } } : {}),
+      },
+      select: { id: true, quantity: true, unitCost: true, batchNumber: true },
+      orderBy: { expiryDate: 'asc' },
+      take: 200,
+    });
+    const results: { lotId: string; status: string; quantity: number; value: number }[] = [];
+    let written = 0;
+    let value = 0;
+    for (const lot of lots) {
+      try {
+        const r = await this.adjustLot(
+          tenantId,
+          effectiveBranch,
+          userId,
+          { lotId: lot.id, quantity: lot.quantity, movementType: StockMovementType.DAMAGE, notes: `Expired write-off${opts.note?.trim() ? `: ${opts.note.trim()}` : ''}`.slice(0, 250) },
+          userRoles,
+        );
+        const status = (r as { status?: string }).status ?? 'applied';
+        results.push({ lotId: lot.id, status, quantity: lot.quantity, value: Math.round(lot.quantity * (lot.unitCost || 0) * 100) / 100 });
+        if (status === 'applied') {
+          written += 1;
+          value += lot.quantity * (lot.unitCost || 0);
+        }
+      } catch (e) {
+        results.push({ lotId: lot.id, status: `failed: ${(e as Error).message}`.slice(0, 120), quantity: lot.quantity, value: 0 });
+      }
+    }
+    return {
+      lots: lots.length,
+      writtenOff: written,
+      pendingApproval: results.filter((r) => r.status !== 'applied' && !r.status.startsWith('failed')).length,
+      failed: results.filter((r) => r.status.startsWith('failed')).length,
+      writtenOffValue: Math.round(value * 100) / 100,
+      results,
+    };
+  }
+
+  // ───────────────────────── Stock balance (movement summary) ─────────────────────────
+
+  /**
+   * Opening, movements and closing per item for a period, from the inventory ledger, and which items do not
+   * balance (a hole in the ledger, or stock that changed without a ledger entry).
+   */
+  async getStockBalance(
+    tenantId: string,
+    branchId: string,
+    q: { from: string; to: string; categoryId?: string; search?: string; includeIdle?: boolean; onlyIssues?: boolean },
+  ) {
+    const range = parseDayRange(q.from, q.to);
+    if (!range) throw new BadRequestException('Choose a valid period (from the start day to the end day, at most a year).');
+    const effectiveBranch = branchId || (await this.resolveBranchId(tenantId, branchId));
+    const { start, endExclusive } = range;
+    const now = new Date();
+    const reachesNow = endExclusive.getTime() > now.getTime();
+
+    // Items in scope (category / search) first, so the ledger query only looks at them.
+    const words = (q.search ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 4);
+    const scoped = q.categoryId || words.length;
+    const scopeIds = scoped
+      ? (
+          await this.prisma.productVariant.findMany({
+            where: {
+              product: { tenantId, ...(q.categoryId ? { categoryId: q.categoryId } : {}) },
+              ...(words.length
+                ? { AND: words.map((w) => ({ OR: [{ sku: { contains: w, mode: 'insensitive' as const } }, { barcode: { contains: w, mode: 'insensitive' as const } }, { name: { contains: w, mode: 'insensitive' as const } }, { product: { name: { contains: w, mode: 'insensitive' as const } } }] })) }
+                : {}),
+            },
+            select: { id: true },
+            take: 5000,
+          })
+        ).map((v) => v.id)
+      : null;
+    if (scopeIds && !scopeIds.length) return { from: q.from, to: q.to, approximate: false, includesNow: reachesNow, totals: summarizeBalance([]), rows: [] };
+    const scopeSql = scopeIds ? Prisma.sql`AND "variantId" IN (${Prisma.join(scopeIds)})` : Prisma.empty;
+    const base = Prisma.sql`FROM inventory_logs
+      WHERE "tenantId" = ${tenantId} AND "branchId" = ${effectiveBranch}
+        AND "createdAt" >= ${start} AND "createdAt" < ${endExclusive}
+        AND COALESCE("notes", '') <> 'LOT_ALLOCATION' ${scopeSql}`;
+
+    const [sums, firsts, lasts, warehouses, onHand] = await Promise.all([
+      this.prisma.$queryRaw<{ variantId: string; movementType: string; qty: number }[]>(
+        Prisma.sql`SELECT "variantId", "movementType"::text AS "movementType", SUM("quantityChange")::float8 AS qty ${base} GROUP BY 1, 2`,
+      ),
+      this.prisma.$queryRaw<{ variantId: string; quantityBefore: number }[]>(
+        Prisma.sql`SELECT DISTINCT ON ("variantId") "variantId", "quantityBefore"::float8 AS "quantityBefore" ${base} ORDER BY "variantId", "createdAt" ASC, "id" ASC`,
+      ),
+      this.prisma.$queryRaw<{ variantId: string; quantityAfter: number }[]>(
+        Prisma.sql`SELECT DISTINCT ON ("variantId") "variantId", "quantityAfter"::float8 AS "quantityAfter" ${base} ORDER BY "variantId", "createdAt" DESC, "id" DESC`,
+      ),
+      this.prisma.warehouse.count({ where: { tenantId, branchId: effectiveBranch } }),
+      reachesNow
+        ? this.prisma.inventory.groupBy({
+            by: ['variantId'],
+            where: { tenantId, branchId: effectiveBranch, ...(scopeIds ? { variantId: { in: scopeIds } } : {}) },
+            _sum: { quantity: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const current = onHand ? new Map(onHand.map((r) => [r.variantId, r._sum.quantity ?? 0])) : null;
+    let rows = buildBalanceRows({
+      sums,
+      firsts,
+      lasts,
+      current,
+      approximate: warehouses > 1,
+      includeIdle: !!q.includeIdle,
+    });
+    if (q.onlyIssues) rows = rows.filter((r) => r.status !== 'OK');
+    const totals = summarizeBalance(rows);
+
+    // Biggest problems first, then the busiest items.
+    rows.sort((a, b) => (a.status === 'OK' ? 1 : 0) - (b.status === 'OK' ? 1 : 0) || Math.abs(b.sold) + Math.abs(b.received) - (Math.abs(a.sold) + Math.abs(a.received)));
+    const shown = rows.slice(0, 1000);
+    const variants = shown.length
+      ? await this.prisma.productVariant.findMany({
+          where: { id: { in: shown.map((r) => r.variantId) } },
+          select: { id: true, sku: true, barcode: true, name: true, product: { select: { name: true, unit: true, category: { select: { name: true } } } } },
+        })
+      : [];
+    const vById = new Map(variants.map((v) => [v.id, v]));
+    return {
+      from: q.from,
+      to: q.to,
+      approximate: warehouses > 1,
+      includesNow: reachesNow,
+      truncated: rows.length > shown.length,
+      totals,
+      rows: shown.map((r) => {
+        const v = vById.get(r.variantId);
+        return {
+          ...r,
+          productName: v?.product?.name ?? v?.name ?? 'Item',
+          sku: v?.sku ?? '',
+          barcode: v?.barcode ?? null,
+          unit: v?.product?.unit ?? null,
+          categoryName: v?.product?.category?.name ?? null,
+        };
+      }),
+    };
   }
 
   private async resolveBranchId(tenantId: string, branchId: string) {

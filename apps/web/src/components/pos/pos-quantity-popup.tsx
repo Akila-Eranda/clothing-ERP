@@ -408,7 +408,7 @@ export function PosQuantityPopup({
               type="button"
               onClick={onCancel}
               className="p-2 rounded-lg hover:bg-white/10 shrink-0 -mt-0.5"
-            >
+             aria-label="Close">
               <X className="h-4 w-4 text-white/80" />
             </button>
           </div>
@@ -651,7 +651,7 @@ export function PosQuantityPopup({
                   disabled={isWeighted ? grams <= 1 : qty <= 1}
                   className="h-full w-10 flex items-center justify-center disabled:opacity-30 hover:bg-white/5 shrink-0"
                   style={{ color: "var(--pos-text)" }}
-                >
+                 aria-label="Remove">
                   <Minus className="h-4 w-4" />
                 </button>
                 <input
@@ -670,7 +670,7 @@ export function PosQuantityPopup({
                   disabled={isWeighted ? grams >= gramsLimit : qty >= stockLimit}
                   className="h-full w-10 flex items-center justify-center disabled:opacity-30 hover:bg-white/5 shrink-0"
                   style={{ color: "var(--pos-text)" }}
-                >
+                 aria-label="Add">
                   <Plus className="h-4 w-4" />
                 </button>
               </div>

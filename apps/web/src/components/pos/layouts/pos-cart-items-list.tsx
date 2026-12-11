@@ -100,7 +100,7 @@ export function QtyControls({
         }}
         className={`${btn} rounded flex items-center justify-center`}
         style={{ background: "var(--pos-input)" }}
-      >
+       aria-label="Remove">
         <Minus className="h-3 w-3 text-white" />
       </button>
       <span
@@ -124,7 +124,7 @@ export function QtyControls({
         }}
         className={`${btn} rounded flex items-center justify-center`}
         style={{ background: "var(--pos-input)" }}
-      >
+       aria-label="Add">
         <Plus className="h-3 w-3 text-white" />
       </button>
     </div>
@@ -234,7 +234,7 @@ export function PosCartItemsList({
                         }}
                         className="h-6 w-6 rounded flex items-center justify-center opacity-70 hover:opacity-100"
                         title="Remove"
-                      >
+                       aria-label="Remove">
                         <X className="h-3 w-3" style={{ color: "#ef4444" }} />
                       </button>
                     </td>
@@ -318,7 +318,7 @@ export function PosCartItemsList({
                 }}
                 className={`h-6 w-6 rounded flex items-center justify-center transition-opacity shrink-0 ${item.isCustom ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
                 title="Remove"
-              >
+               aria-label="Remove">
                 <X className="h-3 w-3" style={{ color: "#ef4444" }} />
               </button>
             </motion.div>

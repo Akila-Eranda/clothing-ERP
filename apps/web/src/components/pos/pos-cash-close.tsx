@@ -179,7 +179,7 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
             <StopCircle className="h-5 w-5" style={{ color: "#ef4444" }} />
             <span className="text-white font-bold">Close Cash Shift</span>
           </div>
-          <button type="button" onClick={onCancel} className="p-1 rounded hover:bg-white/10">
+          <button type="button" onClick={onCancel} className="p-1 rounded hover:bg-white/10" aria-label="Close">
             <X className="h-4 w-4 text-white/60" />
           </button>
         </div>

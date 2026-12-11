@@ -116,7 +116,7 @@ export function PosCartCustomerPicker({
             }}
             className="p-1.5 rounded-lg hover:bg-white/10 shrink-0"
             title="Remove customer"
-          >
+           aria-label="Remove customer">
             <X className="h-3.5 w-3.5" style={{ color: "var(--pos-muted)" }} />
           </button>
         ) : (

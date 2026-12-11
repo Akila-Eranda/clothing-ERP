@@ -188,10 +188,10 @@ export function PosTransferFundsModal({ onClose, onTransferred }: PosTransferFun
               disabled={loading || busy}
               className="p-1.5 rounded hover:bg-white/10 disabled:opacity-40"
               title="Refresh"
-            >
+             aria-label="Refresh">
               <RefreshCw className={`h-4 w-4 text-white/60 ${loading ? "animate-spin" : ""}`} />
             </button>
-            <button type="button" onClick={onClose} className="p-1 rounded hover:bg-white/10">
+            <button type="button" onClick={onClose} className="p-1 rounded hover:bg-white/10" aria-label="Close">
               <X className="h-4 w-4 text-white/60" />
             </button>
           </div>

@@ -205,7 +205,7 @@ export function PosPromotionsPanel({
             onClick={() => void load()}
             className="h-8 w-8 rounded-lg flex items-center justify-center"
             style={{ color: "var(--pos-muted)" }}
-          >
+           aria-label="Refresh">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
           <button
@@ -395,7 +395,7 @@ export function PosPromotionsPanel({
                             className="h-8 w-8 rounded-lg flex items-center justify-center"
                             title="Toggle"
                             style={{ color: p.isActive ? "var(--pos-success-soft)" : "var(--pos-muted)", background: "var(--pos-input)" }}
-                          >
+                           aria-label="Toggle">
                             <Power className="h-3.5 w-3.5" />
                           </button>
                         )}
