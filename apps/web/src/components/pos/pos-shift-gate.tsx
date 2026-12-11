@@ -65,6 +65,11 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
   const [countedCash, setCountedCash] = React.useState("");
   const [handoverReason, setHandoverReason] = React.useState("");
   const [maxFloat, setMaxFloat] = React.useState<number | null>(null);
+  /** Cashier switch: take over (close) the other cashier's shift instead of sharing the drawer. */
+  const [takeOver, setTakeOver] = React.useState(false);
+  // Another cashier is still open on this counter (F12 switch): share the drawer by default.
+  const canShare = !!handover?.required && handover.wallets.some((w) => w.status === "OPEN");
+  const sharing = canShare && !takeOver;
   const onShiftReadyRef = React.useRef(onShiftReady);
   onShiftReadyRef.current = onShiftReady;
   const canApprove =
@@ -77,6 +82,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
     setExistingOpen(false);
     setActiveRegisterId(null);
     setHandover(null);
+    setTakeOver(false);
     setCountIt(false);
     setCountedCash("");
     setHandoverReason("");
@@ -182,6 +188,21 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
     }
     if (existingOpen) {
       handleContinueExisting();
+      return;
+    }
+    if (sharing) {
+      // Cashier switch: sell from the same drawer; the other cashier's shift stays open (no handover, no close).
+      setSubmitting(true);
+      try {
+        if (counterId) writePosCounterId(counterId);
+        await api.post("/cash/open", { openingCash: 0, counterId, joinCounter: true });
+        toast.success(`Signed in on ${selectedCounter?.name ?? "this counter"}`);
+        onShiftReady();
+      } catch (e: unknown) {
+        toast.error((e as Error).message || "Could not start on this counter");
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
     if (handover?.required) {
@@ -469,6 +490,25 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
               </p>
               <p style={{ color: "var(--pos-muted)" }}>Continue selling — cash stays in this wallet until an admin clears it at day end.</p>
             </div>
+          ) : sharing && handover ? (
+            <div
+              className="rounded-xl px-3 py-3 space-y-2"
+              style={{ background: "rgba(16,185,129,0.10)", border: "1px solid rgba(16,185,129,0.35)" }}
+            >
+              <p className="text-sm font-semibold text-white">Continue on {selectedCounter?.name ?? "this counter"}</p>
+              <p className="text-xs" style={{ color: "var(--pos-muted)" }}>
+                {handover.wallets.filter((w) => w.status === "OPEN").map((w) => w.cashierName).join(", ")} also on this drawer.
+                Your bills are recorded under your name. No shift is closed; the drawer is counted at the counter close / day end.
+              </p>
+              <button
+                type="button"
+                onClick={() => setTakeOver(true)}
+                className="text-[11px] underline"
+                style={{ color: "var(--pos-muted)" }}
+              >
+                Take over the drawer instead (closes the other cashier&apos;s shift)
+              </button>
+            </div>
           ) : handover?.required ? (
             <div
               className="rounded-xl px-3 py-3 space-y-2"
@@ -629,7 +669,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
             style={{ background: "var(--pos-success-grad)", color: "#ffffff" }}
           >
             {submitting || switching ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-            {existingOpen ? "Continue" : handover?.required ? "Take over counter" : "Start"}
+            {existingOpen || sharing ? "Continue" : handover?.required ? "Take over counter" : "Start"}
           </Button>
         </div>
       </motion.div>

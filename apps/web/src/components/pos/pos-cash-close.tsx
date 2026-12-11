@@ -21,6 +21,9 @@ interface ActiveShift {
   summary?: { expectedCash: number | null; cashSales: number | null; cashExpenses: number | null; cashRefunds: number | null };
   /** Blind cash count: the API hid the drawer figures (cashier counts without seeing the expected amount). */
   blindCount?: boolean;
+  /** Other cashiers open on the same counter drawer (names only) and the whole drawer's expected cash. */
+  sharedWith?: string[];
+  expectedTotal?: number | null;
 }
 
 interface PosCashCloseProps {
@@ -70,7 +73,10 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
     [denominations],
   );
   const blind = active?.blindCount === true || (!!active?.summary && active.summary.expectedCash === null);
-  const expected = active?.summary?.expectedCash ?? 0;
+  const sharedWith = active?.sharedWith ?? [];
+  const shared = sharedWith.length > 0;
+  // A shared drawer is counted once, as a whole.
+  const expected = (shared ? active?.expectedTotal : active?.summary?.expectedCash) ?? 0;
   const variance = !blind && actualTotal > 0 ? Math.round((actualTotal - expected) * 100) / 100 : 0;
   const needsApproval = !blind && Math.abs(variance) > VARIANCE_THRESHOLD;
 
@@ -90,7 +96,7 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
     try {
       const res = await api.post<{ needsApproval?: boolean; variance?: number | null }>(
         `/cash/${active.id}/close`,
-        { actualCash: actualTotal, denominations, notes: notes || undefined },
+        { actualCash: actualTotal, denominations, notes: notes || undefined, ...(shared ? { wholeCounter: true } : {}) },
       );
       const needs = res.data?.needsApproval;
       const serverVariance = res.data?.variance;
@@ -169,6 +175,15 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto flex-1">
+          {shared && (
+            <div className="rounded-xl p-3 text-sm" style={{ background: "rgba(59,130,246,0.10)", border: "1px solid rgba(59,130,246,0.35)" }}>
+              <p className="text-white font-semibold">Shared drawer</p>
+              <p className="text-xs mt-1" style={{ color: "var(--pos-muted)" }}>
+                {sharedWith.join(", ")} also sold from this drawer today. Count the whole drawer once: closing ends the shift of
+                everyone on this counter, and any difference is recorded on this close.
+              </p>
+            </div>
+          )}
           {blind ? (
             <div className="rounded-xl p-3 text-sm" style={{ background: "var(--pos-card)", border: "1px solid var(--pos-border)" }}>
               <p className="text-white font-semibold">Blind count</p>
@@ -191,7 +206,7 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
               </div>
             ))}
             <div className="flex justify-between pt-2 border-t font-bold" style={{ borderColor: "var(--pos-border)" }}>
-              <span style={{ color: "var(--pos-success)" }}>Expected in drawer</span>
+              <span style={{ color: "var(--pos-success)" }}>{shared ? "Expected in the whole drawer" : "Expected in drawer"}</span>
               <span style={{ color: "var(--pos-success)" }} className="tabular-nums">LKR {formatNumber(expected)}</span>
             </div>
           </div>

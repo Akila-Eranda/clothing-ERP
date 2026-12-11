@@ -27,3 +27,13 @@ export function posScopeRoles(
 ): string[] {
   return actingUserId === terminalUserId ? terminalRoles ?? [] : actingRoles ?? [];
 }
+
+/**
+ * Cashiers whose bills a cashier sees at a counter: everyone who had a cash wallet on that counter during the
+ * shop day (cashiers swapping on one till with F12), plus the cashier at the till. Without a counter: only their own.
+ */
+export function counterSalesCashierIds(actingCashierId: string, counterWalletCashierIds: (string | null | undefined)[]): string[] {
+  const ids = new Set<string>([actingCashierId]);
+  for (const id of counterWalletCashierIds) if (id) ids.add(id);
+  return [...ids];
+}

@@ -3853,7 +3853,7 @@ ${rows}
             <RefreshCw className={cn("h-3.5 w-3.5",ordersLoading&&"animate-spin")}/>Refresh
           </button>
         </div>
-        {ordersLoading?(<LoadingCenter className="flex-1 py-0" size={88} />):orders.length===0?(<div className="flex flex-col items-center justify-center flex-1" style={{color:"var(--pos-muted-2)"}}><FileText className="h-16 w-16 mb-3 opacity-20"/><p className="text-sm">{viewAllSales ? "No sales today" : "No bills by you today"}</p><p className="text-xs mt-1 opacity-70">{viewAllSales ? "Branch sales appear here" : "Only your own sales are shown"}</p></div>):(
+        {ordersLoading?(<LoadingCenter className="flex-1 py-0" size={88} />):orders.length===0?(<div className="flex flex-col items-center justify-center flex-1" style={{color:"var(--pos-muted-2)"}}><FileText className="h-16 w-16 mb-3 opacity-20"/><p className="text-sm">{viewAllSales ? "No sales today" : "No bills on this counter today"}</p><p className="text-xs mt-1 opacity-70">{viewAllSales ? "Branch sales appear here" : "Bills of the cashiers on this counter"}</p></div>):(
           <div className="flex-1 overflow-y-auto rounded-xl border" style={{borderColor:"var(--pos-border)"}}>
             <table className="w-full text-sm">
               <thead style={{position:"sticky",top:0,background:"var(--pos-panel)"}}><tr>{["Invoice","Customer","Items","Total","Method","Time","Status","Actions"].map(h=><th key={h} className="text-left px-3 py-2.5 text-[11px] font-semibold" style={{color:"var(--pos-muted)",borderBottom:"1px solid var(--pos-border)"}}>{h}</th>)}</tr></thead>
@@ -4914,7 +4914,7 @@ ${rows}
         {POS_POPUP_NAVS.has(activeNav) && (() => {
           const nav = navItems.find((n) => n.id === activeNav);
           const title =
-            activeNav === "orders" ? (viewAllSales ? "Today's sales" : "My sales today")
+            activeNav === "orders" ? (viewAllSales ? "Today's sales" : "Counter sales today")
             : activeNav === "reports" ? (viewAllSales ? "Sales report" : "My sales report")
             : activeNav === "quick-grn" ? "Quick GRN"
             : activeNav === "discounts" ? "Discounts & promotions"

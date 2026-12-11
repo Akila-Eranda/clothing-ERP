@@ -61,6 +61,9 @@ export class OpenCashRegisterDto {
   @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 }, { message: 'countedCash must be a number with at most 2 decimal places' })
   @Min(0) // an upper sanity bound is checked by the service against the recorded drawer balance (never below it)
   countedCash?: number;
+  @ApiPropertyOptional({ description: 'Cashier switch (F12): share the counter drawer with the cashier(s) already open on it — no handover, no shift is closed' })
+  @IsOptional() @IsBoolean()
+  joinCounter?: boolean;
 }
 
 export class CashMovementDto {
@@ -114,6 +117,9 @@ export class CloseCashRegisterDto {
   @ApiProperty() @IsNumber() @Min(0) actualCash: number;
   @ApiPropertyOptional() @IsOptional() @IsObject() denominations?: Record<string, number>;
   @ApiPropertyOptional() @IsOptional() @IsString() notes?: string;
+  @ApiPropertyOptional({ description: 'Shared drawer: the count is for the whole counter drawer; every other open wallet on the counter closes with it' })
+  @IsOptional() @IsBoolean()
+  wholeCounter?: boolean;
 }
 
 export class ClearWalletDto {
@@ -162,7 +168,23 @@ export class CashManagementService {
   ) {
     const resolvedBranchId = await this.resolveBranchId(tenantId, branchId);
     const own = await findOpenRegister(this.prisma, tenantId, resolvedBranchId, cashierId, counterId || undefined);
-    return own ? this.buildRegisterView(own) : null;
+    if (!own) return null;
+    // Names only (no amounts): who else sells from this drawer, so the close can count it as one drawer.
+    const others = own.counterId && own.status === CashRegisterStatus.OPEN
+      ? await this.prisma.cashRegister.findMany({
+          where: { tenantId, branchId: resolvedBranchId, counterId: own.counterId, status: CashRegisterStatus.OPEN, clearedAt: null, id: { not: own.id } },
+          include: { movements: true, cashier: { select: { firstName: true, lastName: true } } },
+        })
+      : [];
+    const view = this.buildRegisterView(own);
+    return {
+      ...view,
+      sharedWith: others.map((o) => `${o.cashier.firstName} ${o.cashier.lastName}`.trim()),
+      // expectedTotal is a blind-count key: hidden from cashiers during a blind count like expectedCash.
+      expectedTotal: others.length
+        ? Math.round((view.summary.expectedCash + others.reduce((t, o) => t + this.buildCloseSummary(o).expectedCash, 0)) * 100) / 100
+        : null,
+    };
   }
 
   async listCounters(
@@ -346,6 +368,45 @@ export class CashManagementService {
     }
     if (existing?.status === CashRegisterStatus.PENDING_APPROVAL) {
       throw new BadRequestException('Previous shift on this counter is pending manager approval. Contact your manager.');
+    }
+
+    // Cashier switch on a shared drawer: the incoming cashier gets their own wallet on the counter (zero float,
+    // their cash sales land in it) and the cashier(s) already open there keep their shift open. Nothing is
+    // handed over or closed; the wallets are counted together at the counter close / day end.
+    if (counter && dto.joinCounter) {
+      const othersOpen = await this.prisma.cashRegister.count({
+        where: {
+          tenantId,
+          branchId: resolvedBranchId,
+          counterId: counter.id,
+          status: CashRegisterStatus.OPEN,
+          clearedAt: null,
+          cashierId: { not: cashierId },
+        },
+      });
+      if (othersOpen > 0) {
+        const joined = await this.prisma.cashRegister.create({
+          data: {
+            tenantId,
+            branchId: resolvedBranchId,
+            counterId: counter.id,
+            cashierId,
+            openingCash: 0,
+            notes: `Shared drawer · ${counter.name}`,
+            status: CashRegisterStatus.OPEN,
+          },
+        });
+        this.eventEmitter.emit('cash.shift.opened', {
+          tenantId,
+          branchId: resolvedBranchId,
+          registerId: joined.id,
+          cashierId,
+          counterId: counter.id,
+          openingCash: 0,
+          sharedDrawer: true,
+        });
+        return this.getRegisterById(joined.id, tenantId);
+      }
     }
 
     // Any uncleared cash is still in this counter's drawer: take it over instead of starting a new float.
@@ -1320,7 +1381,46 @@ export class CashManagementService {
         throw new BadRequestException('Shift already closed');
       }
 
-      const summary = this.buildCloseSummary(register);
+      const ownSummary = this.buildCloseSummary(register);
+      // Shared drawer: one count for the whole counter. The other open wallets on it close together with this one
+      // at exactly their expected cash; the whole variance is on the wallet of the cashier who counted.
+      let summary = ownSummary;
+      const siblings = dto.wholeCounter && register.counterId
+        ? await tx.cashRegister.findMany({
+            where: {
+              tenantId,
+              branchId: register.branchId,
+              counterId: register.counterId,
+              status: CashRegisterStatus.OPEN,
+              clearedAt: null,
+              id: { not: registerId },
+            },
+            include: { movements: { orderBy: { createdAt: 'asc' } } },
+          })
+        : [];
+      if (siblings.length) {
+        await tx.$queryRaw`SELECT "id" FROM "cash_registers" WHERE "id" IN (${Prisma.join(siblings.map((x) => x.id))}) FOR UPDATE`;
+        const sibSummaries = siblings.map((x) => this.buildCloseSummary(x));
+        summary = {
+          ...ownSummary,
+          expectedCash: Math.round((ownSummary.expectedCash + sibSummaries.reduce((a, x) => a + x.expectedCash, 0)) * 100) / 100,
+        };
+        const now = new Date();
+        for (const [i, sib] of siblings.entries()) {
+          await tx.cashRegister.update({
+            where: { id: sib.id },
+            data: {
+              closingCash: sibSummaries[i].expectedCash,
+              closingTime: now,
+              expectedCash: sibSummaries[i].expectedCash,
+              actualCash: sibSummaries[i].expectedCash,
+              variance: 0,
+              notes: `Closed with the shared drawer count (${register.cashierId === userId ? 'by the cashier at the till' : 'by a manager'})`,
+              status: CashRegisterStatus.CLOSED,
+            },
+          });
+        }
+      }
       const denomTotal = dto.denominations ? denominationTotal(dto.denominations) : 0;
       const actualCash = denomTotal > 0 ? denomTotal : dto.actualCash;
       const variance = Math.round((actualCash - summary.expectedCash) * 100) / 100;

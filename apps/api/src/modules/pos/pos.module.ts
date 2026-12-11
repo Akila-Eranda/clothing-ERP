@@ -80,7 +80,7 @@ import { isWholeReloadQuantity } from './pos-reload-guard.helper';
 import { fractionalQuantityRejection } from './pos-quantity.helper';
 import { PRICE_OVERRIDE_REASON_MAX, annotateOverrides, buildMrpOverrideAudit, priceOverrideReasonError } from './pos-price-override.helper';
 import { recordSaleCashMovement, findOpenRegister, ensureCashierWallet, summarizeMovements, computeExpectedCashFromMovements, netCashFromSalePayments } from '@/shared/cash-register.helper';
-import { canViewAllPosSales, posScopeRoles } from '@/shared/pos-sales-scope.helper';
+import { canViewAllPosSales, counterSalesCashierIds, posScopeRoles } from '@/shared/pos-sales-scope.helper';
 import { shopDateString, shopDayBounds } from '@/shared/day-end-report.helper';
 import { ReturnsModule, ReturnsService } from '@/modules/returns/returns.module';
 import { bypassesWorkflowApproval } from '@/shared/workflow-bypass.helper';
@@ -1298,7 +1298,7 @@ export class PosService {
     tenantId: string,
     branchId: string,
     query: { page?: number; limit?: number; search?: string; date?: string },
-    opts?: { cashierId?: string; scopeAll?: boolean },
+    opts?: { cashierId?: string; scopeAll?: boolean; counterId?: string },
   ) {
     const resolvedBranchId = await this.resolveBranchId(tenantId, branchId);
     const page  = parseInt(String(query.page  ?? 1),  10);
@@ -1312,15 +1312,18 @@ export class PosService {
       shopDay.to,
       opts,
     );
-    const { start: rangeStart, end: rangeEnd } = this.shiftDateRange(register, shopDay.from, shopDay.to);
+    // The whole shop day, not just the current shift: after a cashier switch (F12) the earlier bills stay listed.
+    const cashierIds = !opts?.scopeAll && opts?.cashierId
+      ? await this.counterScopeCashierIds(tenantId, resolvedBranchId, opts.cashierId, opts.counterId, shopDay.from, shopDay.to)
+      : null;
 
     const where = {
       tenantId,
       branchId: resolvedBranchId,
-      ...(!opts?.scopeAll && opts?.cashierId ? { cashierId: opts.cashierId } : {}),
+      ...(cashierIds ? { cashierId: { in: cashierIds } } : {}),
       ...textSearch(query.search, ['invoiceNumber', 'customer.phone', 'customer.firstName', 'customer.lastName']),
       ...(query.date || register
-        ? { invoiceDate: { gte: rangeStart, lte: rangeEnd } }
+        ? { invoiceDate: { gte: shopDay.from, lte: shopDay.to } }
         : {}),
     };
 
@@ -1338,12 +1341,20 @@ export class PosService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async getSaleById(id: string, tenantId: string, opts?: { cashierId?: string; scopeAll?: boolean }) {
+  async getSaleById(id: string, tenantId: string, opts?: { cashierId?: string; scopeAll?: boolean; counterId?: string; branchId?: string }) {
+    let cashierIds: string[] | null = null;
+    if (!opts?.scopeAll && opts?.cashierId) {
+      cashierIds = [opts.cashierId];
+      if (opts.counterId && opts.branchId) {
+        const shopDay = await this.getShopDayBounds(tenantId);
+        cashierIds = await this.counterScopeCashierIds(tenantId, opts.branchId, opts.cashierId, opts.counterId, shopDay.from, shopDay.to);
+      }
+    }
     const sale = await this.prisma.sale.findFirst({
       where: {
         id,
         tenantId,
-        ...(!opts?.scopeAll && opts?.cashierId ? { cashierId: opts.cashierId } : {}),
+        ...(cashierIds ? { cashierId: { in: cashierIds } } : {}),
       },
       include: {
         items: { include: { variant: { include: { product: true } } } },
@@ -1485,6 +1496,35 @@ export class PosService {
     } catch {
       throw new BadRequestException('Invalid date (use YYYY-MM-DD)');
     }
+  }
+
+  /**
+   * A cashier's bill scope at a counter: their own bills plus those of every cashier who had a cash wallet on the
+   * same counter during the shop day (cashiers swapping on one till). Without a counter: only their own.
+   */
+  private async counterScopeCashierIds(
+    tenantId: string,
+    branchId: string,
+    cashierId: string,
+    counterId: string | undefined,
+    dayStart: Date,
+    dayEnd: Date,
+  ): Promise<string[]> {
+    if (!counterId) return [cashierId];
+    const wallets = await this.prisma.cashRegister.findMany({
+      where: {
+        tenantId,
+        branchId,
+        counterId,
+        OR: [
+          { openingTime: { gte: dayStart, lte: dayEnd } },
+          { status: CashRegisterStatus.OPEN },
+          { closingTime: { gte: dayStart, lte: dayEnd } },
+        ],
+      },
+      select: { cashierId: true },
+    });
+    return counterSalesCashierIds(cashierId, wallets.map((w) => w.cashierId));
   }
 
   private shiftDateRange(
@@ -3508,11 +3548,13 @@ export class PosController {
     @CurrentUser() user: IAuthUser,
     @Query() query: { page?: number; limit?: number; search?: string; date?: string },
     @Headers('x-pos-cashier-token') unlockToken?: string,
+    @Headers('x-pos-counter-id') counterId?: string,
   ) {
     const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.getSales(user.tenantId, user.branchId ?? '', query, {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,
+      counterId: counterId?.trim() || undefined,
     });
   }
 
@@ -3523,11 +3565,14 @@ export class PosController {
     @CurrentUser() user: IAuthUser,
     @Param('id') id: string,
     @Headers('x-pos-cashier-token') unlockToken?: string,
+    @Headers('x-pos-counter-id') counterId?: string,
   ) {
     const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.getSaleById(id, user.tenantId, {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,
+      counterId: counterId?.trim() || undefined,
+      branchId: user.branchId ?? undefined,
     });
   }
 
