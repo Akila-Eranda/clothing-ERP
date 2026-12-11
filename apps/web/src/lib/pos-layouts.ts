@@ -2,6 +2,7 @@
  *  All layouts share pos-overlay.tsx for business logic — see pos-layout-contract.ts */
 
 export type PosLayoutId =
+  | "supermarket"
   | "express"
   | "classic"
   | "retail-1"
@@ -26,6 +27,10 @@ export type PosLayoutUi = {
   checkoutWide: boolean;
   /** Retail purchased-theme shell (order list, action grid, category pills) */
   retailUi: boolean;
+  /** Supermarket: no product grid — scan / type a code, the bill table fills the centre. */
+  scanFirst: boolean;
+  /** Flat neutral look (Express palette, no gradients / shadows). */
+  flat: boolean;
 };
 
 export type PosLayoutMeta = {
@@ -40,6 +45,13 @@ export type PosLayoutMeta = {
 export const POS_LAYOUT_DEFAULT: PosLayoutId = "express";
 
 export const POS_LAYOUT_OPTIONS: readonly PosLayoutMeta[] = [
+  {
+    id: "supermarket",
+    label: "Supermarket (scan first)",
+    description: "No product grid: scan or type the item code, the bill fills the screen. Totals and pay on the right.",
+    templateRef: "hexalyte-supermarket",
+    ready: true,
+  },
   {
     id: "express",
     label: "Express (recommended)",
@@ -110,6 +122,8 @@ const CLASSIC_UI: PosLayoutUi = {
   payButtons: "split",
   checkoutWide: false,
   retailUi: false,
+  scanFirst: false,
+  flat: false,
 };
 
 /** UI structure per layout — same data/actions, different shell. */
@@ -121,6 +135,8 @@ const RETAIL_TABLE_CART: PosLayoutUi = {
   payButtons: "stacked",
   checkoutWide: false,
   retailUi: true,
+  scanFirst: false,
+  flat: false,
 };
 
 const RETAIL_CLASSIC_CART: PosLayoutUi = {
@@ -146,7 +162,9 @@ export function getPosLayoutUi(id: PosLayoutId): PosLayoutUi {
         checkoutWide: true,
       };
     case "express":
-      return { ...CLASSIC_UI };
+      return { ...CLASSIC_UI, flat: true };
+    case "supermarket":
+      return { ...CLASSIC_UI, flat: true, scanFirst: true };
     default:
       return { ...CLASSIC_UI };
   }

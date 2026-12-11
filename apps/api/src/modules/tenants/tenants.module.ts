@@ -1341,6 +1341,7 @@ export class TenantsService {
     const layoutRaw = pos['posLayout'];
     // Unset → 'express' (the recommended fast-checkout layout); shops that saved a layout keep it.
     const posLayout =
+      layoutRaw === 'supermarket' ||
       layoutRaw === 'express' ||
       layoutRaw === 'classic' ||
       layoutRaw === 'retail-1' ||

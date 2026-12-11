@@ -120,59 +120,156 @@
 /* ── Express: flat, neutral, fast checkout (tokens: posExpressCssVars) ──
  * Plain retail look: small radii, no shadows, blur, gradients or press animations; tabular figures so
  * prices line up; the bill and pay keys stay large. */
-.pos-shell.pos-layout-express {
+.pos-shell.pos-flat {
   font-feature-settings: "tnum" 1, "cv11" 1;
   letter-spacing: 0;
 }
-.pos-shell.pos-layout-express .rounded-xl,
-.pos-shell.pos-layout-express .rounded-lg {
+.pos-shell.pos-flat .rounded-xl,
+.pos-shell.pos-flat .rounded-lg {
   border-radius: 6px;
 }
-.pos-shell.pos-layout-express .rounded-2xl,
-.pos-shell.pos-layout-express .rounded-3xl {
+.pos-shell.pos-flat .rounded-2xl,
+.pos-shell.pos-flat .rounded-3xl {
   border-radius: 8px;
 }
-.pos-shell.pos-layout-express .shadow,
-.pos-shell.pos-layout-express .shadow-sm,
-.pos-shell.pos-layout-express .shadow-md,
-.pos-shell.pos-layout-express .shadow-lg,
-.pos-shell.pos-layout-express .shadow-xl,
-.pos-shell.pos-layout-express .shadow-2xl {
+.pos-shell.pos-flat .shadow,
+.pos-shell.pos-flat .shadow-sm,
+.pos-shell.pos-flat .shadow-md,
+.pos-shell.pos-flat .shadow-lg,
+.pos-shell.pos-flat .shadow-xl,
+.pos-shell.pos-flat .shadow-2xl {
   box-shadow: none;
 }
-.pos-shell.pos-layout-express [style*="blur("] {
+.pos-shell.pos-flat [style*="blur("] {
   backdrop-filter: none !important;
 }
-.pos-shell.pos-layout-express [class*="active:scale"]:active {
+.pos-shell.pos-flat [class*="active:scale"]:active {
   transform: none;
 }
-.pos-shell.pos-layout-express .tracking-\[0\.16em\],
-.pos-shell.pos-layout-express .tracking-\[0\.35em\] {
+.pos-shell.pos-flat .tracking-\[0\.16em\],
+.pos-shell.pos-flat .tracking-\[0\.35em\] {
   letter-spacing: 0.04em;
 }
 /* Product cards: a border, no lift */
-.pos-shell.pos-layout-express .pos-product-card {
+.pos-shell.pos-flat .pos-product-card {
   border-radius: 6px;
   box-shadow: none;
   transform: none !important;
 }
-.pos-shell.pos-layout-express .pos-product-card:hover {
+.pos-shell.pos-flat .pos-product-card:hover {
   border-color: var(--pos-accent);
 }
 /* Checkout keys: flat, firm borders, larger figures */
-.pos-shell.pos-layout-express .pos-checkout .pos-checkout-key {
+.pos-shell.pos-flat .pos-checkout .pos-checkout-key {
   border-radius: 4px;
   font-size: 1rem;
   border: 1px solid var(--pos-border);
 }
-.pos-shell.pos-layout-express .pos-checkout .pos-checkout-key-quick {
+.pos-shell.pos-flat .pos-checkout .pos-checkout-key-quick {
   background: var(--pos-elevated) !important;
   color: var(--pos-text) !important;
   border-color: var(--pos-border-strong);
 }
-.pos-shell.pos-layout-express .pos-checkout .pos-checkout-method-btn {
+.pos-shell.pos-flat .pos-checkout .pos-checkout-method-btn {
   border-radius: 4px;
 }
-.pos-shell.pos-layout-express .pos-checkout .pos-checkout-change-bar {
+.pos-shell.pos-flat .pos-checkout .pos-checkout-change-bar {
   border-radius: 4px;
+}
+
+/* ══ Responsive POS (all layouts) ═══════════════════════════════════════════
+ * Laptops, 125–150 % browser zoom and 768–900 px tall screens. Order of
+ * priority: the bill lines and the pay buttons always stay visible; extras
+ * (popular strip, sales card, button labels) give way first. */
+
+/* Top bar: labels collapse to icons before the scan box is squeezed. */
+.pos-shell .pos-topbar-actions,
+.pos-shell .pos-topbar-status {
+  min-width: 0;
+}
+@media (max-width: 1680px) {
+  .pos-shell .pos-topbar .pos-tb-key { display: none; }
+  .pos-shell .pos-topbar-status .pos-tb-label { display: none; }
+}
+@media (max-width: 1440px) {
+  .pos-shell .pos-topbar .pos-tb-label { display: none; }
+  .pos-shell .pos-topbar .pos-tb-user { display: none; }
+  .pos-shell .pos-topbar-actions button { padding-left: 0.5rem; padding-right: 0.5rem; }
+}
+
+/* Short screens: compact chrome, hide extras. */
+@media (max-height: 940px) {
+  .pos-shell .pos-popular-strip { height: 132px !important; }
+  .pos-shell .pos-sidebar-nav button { padding-top: 0.4rem; padding-bottom: 0.4rem; font-size: 0.875rem; }
+  .pos-shell .pos-bottombar { flex-wrap: nowrap; min-height: 2.75rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+  .pos-shell .pos-retail-feature-bar { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+  .pos-shell .pos-retail-feature-bar button { height: 2rem; }
+
+  .pos-shell .pos-cart-discount-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+  .pos-shell .pos-cart-totals { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+  .pos-shell .pos-cart-totals > div { font-size: 0.8125rem; }
+  .pos-shell .pos-cart-grand-total { font-size: 1.125rem; padding-top: 0.25rem; }
+  .pos-shell .pos-cart-pay { padding: 0.5rem 0.75rem; }
+  .pos-shell .pos-cart-pay button { height: 44px; }
+  /* Two pay buttons side by side instead of stacked */
+  .pos-shell .pos-cart-pay.flex-col { display: grid; grid-template-columns: 1fr 1fr; }
+
+  .pos-shell[class*="pos-layout-retail"] .pos-order-head { margin: 8px 8px 0; padding: 6px 10px; }
+  .pos-shell[class*="pos-layout-retail"] .pos-block-section { margin: 0 8px 8px; padding-bottom: 8px; }
+  .pos-shell[class*="pos-layout-retail"] .pos-block-section-title { margin-bottom: 4px; font-size: 13px; }
+  .pos-shell .pos-order-total-wrap { padding: 8px 12px; margin: 0 8px 8px; }
+  .pos-shell .pos-order-total-table td { padding: 2px 0; }
+  .pos-shell .pos-order-total-table tr.pos-order-grand td { padding-top: 6px; }
+}
+
+@media (max-height: 820px) {
+  .pos-shell .pos-popular-strip { display: none !important; }
+  .pos-shell .pos-sidebar-sales { display: none; }
+  /* Customer card: one compact line */
+  .pos-shell[class*="pos-layout-retail"] .pos-cart-panel .pos-block-section-title { display: none; }
+}
+
+/* Narrow screens (small laptops / tablets landscape): give the products room. */
+@media (max-width: 1280px) {
+  .pos-shell .pos-cart-panel { min-width: 300px !important; }
+  .pos-shell .pos-sidebar-sales { display: none; }
+}
+
+/* ── Supermarket (scan first): the scan box and the total are the two big things ── */
+.pos-shell.pos-scan-first .pos-topbar-search {
+  max-width: 48rem;
+}
+.pos-shell.pos-scan-first .pos-topbar-search input {
+  height: 2.5rem;
+  font-size: 1rem;
+  border-width: 2px;
+  border-color: var(--pos-accent) !important;
+}
+.pos-shell.pos-scan-first .pos-cart-grand-total {
+  font-size: 2rem;
+  line-height: 1.1;
+  padding-top: 0.75rem;
+}
+.pos-shell.pos-scan-first .pos-cart-totals > div:not(.pos-cart-grand-total) {
+  font-size: 0.95rem;
+}
+.pos-shell.pos-scan-first .pos-cart-pay button {
+  height: 56px;
+  font-size: 1rem;
+}
+.pos-shell.pos-scan-first .pos-scan-bill-table td,
+.pos-shell.pos-scan-first .pos-scan-bill-table th {
+  white-space: nowrap;
+}
+.pos-shell.pos-scan-first .pos-scan-bill-table td:nth-child(3) {
+  white-space: normal;
+}
+@media (max-width: 1366px) {
+  /* Small laptop: drop the code column, the item name carries the line */
+  .pos-shell.pos-scan-first .pos-scan-bill-table th:nth-child(2),
+  .pos-shell.pos-scan-first .pos-scan-bill-table td:nth-child(2) { display: none; }
+}
+@media (max-height: 820px) {
+  .pos-shell.pos-scan-first .pos-cart-grand-total { font-size: 1.6rem; }
+  .pos-shell.pos-scan-first .pos-cart-pay button { height: 48px; }
 }

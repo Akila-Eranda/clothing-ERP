@@ -164,7 +164,7 @@ export function PosCartPanel(props: Props) {
   return (
     <div
       className={cn(
-        "pos-cart-panel relative flex flex-col shrink-0 border-l min-w-0",
+        "pos-cart-panel relative flex flex-col shrink-0 border-l min-w-0 min-h-0 overflow-hidden",
         retailUi && "product-order-list",
       )}
       style={{
@@ -195,7 +195,7 @@ export function PosCartPanel(props: Props) {
       >
         <div className="min-w-0">
           <span className="font-bold text-lg truncate block" style={{ color: "var(--pos-text)" }}>
-            {orderListHeader || retailUi ? "Order List" : `Cart (${itemCount} Items)`}
+            {layoutUi.scanFirst ? "Payment" : orderListHeader || retailUi ? "Order List" : `Cart (${itemCount} Items)`}
           </span>
           {(orderListHeader || retailUi) && (
             <span className="text-[11px] font-semibold" style={{ color: "var(--pos-muted)" }}>
@@ -234,7 +234,15 @@ export function PosCartPanel(props: Props) {
         onRegister={onRegisterCustomer}
         onRegisterFromEmpty={onRegisterFromEmpty}
       />
-      <div className={cn("flex-1 overflow-y-auto min-h-0", retailUi && "pos-block-section product-added")}>
+      {/* Bill lines keep at least ~3 rows visible however short the screen is. Scan-first layouts show
+          the bill in the centre instead, and this column becomes customer + totals + pay. */}
+      {layoutUi.scanFirst ? (
+        <div className="pos-cart-spacer flex-1 min-h-0" />
+      ) : (
+      <div
+        className={cn("pos-cart-items-area flex-1 overflow-y-auto", retailUi && "pos-block-section product-added")}
+        style={{ minHeight: "7.5rem" }}
+      >
         {retailUi && (
           <div className="pos-order-details-head px-1 pb-2">
             <h5 className="text-sm font-bold text-white m-0">Order Details</h5>
@@ -257,6 +265,7 @@ export function PosCartPanel(props: Props) {
           onEditQtyEnd={onEditQtyEnd}
         />
       </div>
+      )}
       <PosCartTotalsFooter
         retailUi={retailUi}
         payButtons={layoutUi.payButtons}

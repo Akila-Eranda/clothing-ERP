@@ -135,6 +135,8 @@ export interface PosKeyboardContext {
   focusCheckoutCoupon: () => void;
   focusCheckoutPartialPay: () => void;
   setQuickCash: (amt: number) => void;
+  /** Clear the scan / search box. */
+  clearSearch: () => void;
   /** Quick cash amounts shown on the keypad: [exact, next notes…] (Ctrl+1–4). */
   quickCashAmounts: number[];
   payStateAllowPartial: boolean;
@@ -411,6 +413,12 @@ export function usePosKeyboard(ctx: PosKeyboardContext) {
         if (ctx.showQuickProduct) { ctx.setShowQuickProduct(false); return; }
         if (ctx.showDemoProduct) { ctx.setShowDemoProduct(false); return; }
         if (ctx.selectedProductName) { ctx.setSelectedProductName(null); return; }
+        // Text in the scan box: Esc clears it (never closes the POS mid-entry).
+        if (ctx.searchRef.current && ctx.searchRef.current.value) {
+          ctx.clearSearch();
+          ctx.searchRef.current.focus();
+          return;
+        }
         if (ctx.showCustomerSearch) {
           ctx.setShowCustomerSearch(false);
           ctx.setCustomerSearch("");

@@ -80,7 +80,7 @@ import { isWholeReloadQuantity } from './pos-reload-guard.helper';
 import { fractionalQuantityRejection } from './pos-quantity.helper';
 import { PRICE_OVERRIDE_REASON_MAX, annotateOverrides, buildMrpOverrideAudit, priceOverrideReasonError } from './pos-price-override.helper';
 import { recordSaleCashMovement, findOpenRegister, ensureCashierWallet, summarizeMovements, computeExpectedCashFromMovements, netCashFromSalePayments } from '@/shared/cash-register.helper';
-import { canViewAllPosSales } from '@/shared/pos-sales-scope.helper';
+import { canViewAllPosSales, posScopeRoles } from '@/shared/pos-sales-scope.helper';
 import { shopDateString, shopDayBounds } from '@/shared/day-end-report.helper';
 import { ReturnsModule, ReturnsService } from '@/modules/returns/returns.module';
 import { bypassesWorkflowApproval } from '@/shared/workflow-bypass.helper';
@@ -3350,6 +3350,15 @@ export class PosService {
     return { recorded: true, at: at.toISOString(), countThisShift: thisShift + 1 };
   }
 
+  /** Role types of an active user of this tenant (empty if not found or inactive). */
+  async userRoleTypes(tenantId: string, userId: string): Promise<string[]> {
+    const u = await this.prisma.user.findFirst({
+      where: { id: userId, tenantId, status: 'ACTIVE' },
+      select: { roles: { select: { role: { select: { type: true } } } } },
+    });
+    return (u?.roles ?? []).map((r) => String(r.role.type));
+  }
+
   /** Records a till sign-in / sign-out. Never blocks the till: a failed audit write is logged. */
   private async recordPosSession(data: ReturnType<typeof posSessionAudit>) {
     try {
@@ -3466,10 +3475,17 @@ export class PosController {
     return resolveActingCashierId(user.tenantId, user.id, unlockToken, user.branchId ?? undefined);
   }
 
+  /** May the person at the till (PIN cashier, else the terminal login) see every cashier's bills? */
+  private async posScopeAll(user: IAuthUser, unlockToken?: string): Promise<boolean> {
+    const actingId = this.actingCashier(user, unlockToken);
+    const actingRoles = actingId === user.id ? undefined : await this.posService.userRoleTypes(user.tenantId, actingId);
+    return canViewAllPosSales(posScopeRoles(user.id, user.roles, actingId, actingRoles));
+  }
+
   @Post('sale')
   @RequirePermissions('sales:create')
   @ApiOperation({ summary: 'Process a POS sale transaction' })
-  createSale(
+  async createSale(
     @CurrentUser() user: IAuthUser,
     @Body() dto: CreateSaleDto,
     @Headers('x-pos-cashier-token') unlockToken?: string,
@@ -3481,19 +3497,19 @@ export class PosController {
       this.actingCashier(user, unlockToken),
       dto,
       counterId || undefined,
-      { scopeAll: canViewAllPosSales(user.roles ?? []) },
+      { scopeAll: await this.posScopeAll(user, unlockToken) },
     );
   }
 
   @Get('sales')
   @RequirePermissions('sales:read')
   @ApiOperation({ summary: 'List sales for branch (cashiers see own bills only)' })
-  getSales(
+  async getSales(
     @CurrentUser() user: IAuthUser,
     @Query() query: { page?: number; limit?: number; search?: string; date?: string },
     @Headers('x-pos-cashier-token') unlockToken?: string,
   ) {
-    const scopeAll = canViewAllPosSales(user.roles ?? []);
+    const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.getSales(user.tenantId, user.branchId ?? '', query, {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,
@@ -3503,12 +3519,12 @@ export class PosController {
   @Get('sales/:id')
   @RequirePermissions('sales:read')
   @ApiOperation({ summary: 'Get sale details (cashiers: own sales only)' })
-  getSaleById(
+  async getSaleById(
     @CurrentUser() user: IAuthUser,
     @Param('id') id: string,
     @Headers('x-pos-cashier-token') unlockToken?: string,
   ) {
-    const scopeAll = canViewAllPosSales(user.roles ?? []);
+    const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.getSaleById(id, user.tenantId, {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,
@@ -3546,11 +3562,11 @@ export class PosController {
   @Get('hold')
   @RequirePermissions('sales:read')
   @ApiOperation({ summary: 'Get held bills (cashiers: own holds only)' })
-  getHeldBills(
+  async getHeldBills(
     @CurrentUser() user: IAuthUser,
     @Headers('x-pos-cashier-token') unlockToken?: string,
   ) {
-    const scopeAll = canViewAllPosSales(user.roles ?? []);
+    const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.getHeldBills(user.tenantId, user.branchId ?? '', {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,
@@ -3561,12 +3577,12 @@ export class PosController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions('sales:create')
   @ApiOperation({ summary: 'Delete held bill (cashiers: own holds only)' })
-  deleteHeldBill(
+  async deleteHeldBill(
     @CurrentUser() user: IAuthUser,
     @Param('id') id: string,
     @Headers('x-pos-cashier-token') unlockToken?: string,
   ) {
-    const scopeAll = canViewAllPosSales(user.roles ?? []);
+    const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.deleteHeldBill(id, user.tenantId, user.branchId ?? '', {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,
@@ -3577,12 +3593,12 @@ export class PosController {
   @RequirePermissions('sales:read')
   @UseInterceptors(BlindCashCountInterceptor)
   @ApiOperation({ summary: 'Get daily sales summary (cashiers: own sales only)' })
-  getDailySummary(
+  async getDailySummary(
     @CurrentUser() user: IAuthUser,
     @Query('date') date?: string,
     @Headers('x-pos-cashier-token') unlockToken?: string,
   ) {
-    const scopeAll = canViewAllPosSales(user.roles ?? []);
+    const scopeAll = await this.posScopeAll(user, unlockToken);
     return this.posService.getDailySummary(user.tenantId, user.branchId ?? '', date, {
       cashierId: this.actingCashier(user, unlockToken),
       scopeAll,

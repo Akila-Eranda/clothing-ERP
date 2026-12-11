@@ -80,8 +80,10 @@ export function PosCartTotalsFooter({
       : "pos-cta h-[52px] rounded-xl flex items-center justify-center gap-1.5 text-sm font-bold transition-all hover:opacity-90 disabled:opacity-40";
 
   return (
-    <div className="shrink-0 border-t" style={{ borderColor: "var(--pos-border)" }}>
-      <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: "var(--pos-border)" }}>
+    // Short screens: the discount + totals part scrolls; the pay buttons below it always stay visible.
+    <div className="pos-cart-footer flex flex-col min-h-0 border-t" style={{ borderColor: "var(--pos-border)", flex: "0 1 auto" }}>
+      <div className="pos-cart-footer-body min-h-0 overflow-y-auto">
+      <div className="pos-cart-discount-row flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: "var(--pos-border)" }}>
         <div
           className="flex shrink-0 rounded-lg p-0.5 gap-0.5"
           style={{ background: "var(--pos-input)", border: "1px solid var(--pos-border)" }}
@@ -309,9 +311,10 @@ export function PosCartTotalsFooter({
         </div>
       </div>
       )}
+      </div>
       <div
         className={cn(
-          "p-3",
+          "pos-cart-pay shrink-0 p-3",
           payButtons === "stacked" ? "flex flex-col gap-2" : "grid grid-cols-2 gap-2",
         )}
       >
@@ -322,7 +325,7 @@ export function PosCartTotalsFooter({
           data-pos-accent=""
           className={payBtnClass}
           style={{
-            background: "linear-gradient(135deg,var(--pos-success),var(--pos-success-2))",
+            background: "var(--pos-success-grad)",
             color: "#ffffff",
           }}
         >

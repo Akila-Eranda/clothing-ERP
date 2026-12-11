@@ -29,6 +29,7 @@ import {
   type PosProductsPanelCard,
   type PosProductsPanelProduct,
 } from "@/components/pos/layouts/pos-products-panel";
+import { PosScanBillPanel } from "@/components/pos/layouts/pos-scan-bill-panel";
 import { PosCartPanel } from "@/components/pos/layouts/pos-cart-panel";
 import { PosLayoutCenterPanel, PosLayoutShell } from "@/components/pos/layouts/pos-layout-shell";
 import { PosRetailFeatureBar } from "@/components/pos/layouts/pos-retail-feature-bar";
@@ -552,7 +553,6 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
     percent: number;
   } | null>(null);
   const adminBypass = bypassesWorkflowApproval(user?.role);
-  const viewAllSales = canViewAllPosSales(user?.role);
   const [showNewCust, setShowNewCust] = React.useState(false);
   const [cartShowNewCust, setCartShowNewCust] = React.useState(false);
   const [newCustFirst, setNewCustFirst] = React.useState("");
@@ -598,6 +598,11 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
   const [pinBusy, setPinBusy] = React.useState(false);
   const [hasServerPin, setHasServerPin] = React.useState(false);
   const [activeCashier, setActiveCashier] = React.useState<PosActiveCashier | null>(null);
+  // Whole-shop bill list for the person at the till: the PIN-unlocked cashier's roles when one is signed in
+  // (same rule as the API), else the terminal login's.
+  const viewAllSales = activeCashier && activeCashier.id !== user?.id && Array.isArray(activeCashier.roleTypes)
+    ? activeCashier.roleTypes.some((r) => canViewAllPosSales(r))
+    : canViewAllPosSales(user?.role);
   // Latest lockCashier, for the POS-open effect declared above it.
   const lockCashierRef = React.useRef<((reason?: unknown) => Promise<void>) | null>(null);
   const [settingNewPin, setSettingNewPin] = React.useState("");
@@ -3241,6 +3246,7 @@ ${rows}
     focusCheckoutPartialPay,
     setQuickCash,
     quickCashAmounts,
+    clearSearch: () => setSearch(""),
     payStateAllowPartial: payState.allowPartial,
     payStateSplitMode: payState.splitMode,
     openCartCustomer: openCartCustomerDropdown,
@@ -3348,7 +3354,43 @@ ${rows}
   //  Center content per nav 
   const renderCenter = () => {
     const lightUi = resolvePosUiMode(receiptSettings.receiptTheme) === "light";
-    // PRODUCTS
+    // PRODUCTS — scan-first (supermarket): the bill table replaces the product grid
+    if (activeNav === "products" && posLayoutUi.scanFirst) return (
+      <PosScanBillPanel
+        items={items}
+        search={search}
+        loading={loading}
+        productCards={productCards}
+        focusedProductIdx={focusedProductIdx}
+        allowNegativeStock={allowNegativeStock}
+        selectedCartIdx={selectedCartIdx}
+        lastAddedVariantId={lastAddedVariantId}
+        editingCartQtyIdx={editingCartQtyIdx}
+        editingCartQtyRaw={editingCartQtyRaw}
+        variantLabel={(p) => variantDisplayLabel(p, profile)}
+        onPickProduct={(p) => {
+          // Same rule as Enter in the scan box: add one straight away unless options / qty must be chosen.
+          const card = productCards.find((c) => c.rep.variantId === p.variantId);
+          if (card && card.variants.length > 1) handleCardClick(p);
+          else handleAddProduct(p);
+          setSearch("");
+          requestAnimationFrame(() => searchRef.current?.focus());
+        }}
+        onFocusResult={setFocusedProductIdx}
+        onSelectLine={setSelectedCartIdx}
+        onUpdateQty={updateQuantity}
+        onRemove={(variantId, idx) => {
+          removeItem(variantId);
+          if (selectedCartIdx === idx) setSelectedCartIdx(-1);
+        }}
+        onEditQtyStart={(idx, raw) => {
+          setEditingCartQtyIdx(idx);
+          setEditingCartQtyRaw(raw);
+        }}
+        onEditQtyRawChange={setEditingCartQtyRaw}
+        onEditQtyEnd={() => setEditingCartQtyIdx(null)}
+      />
+    );
     if (activeNav === "products") return (
       <PosProductsPanel
         posLayout={posLayout}
@@ -4781,13 +4823,15 @@ ${rows}
           "pos-shell fixed inset-0 z-[100] flex flex-col overflow-hidden",
           isPosLight ? "pos-light" : "pos-dark",
           `pos-layout-${posLayout}`,
+          posLayoutUi.flat && "pos-flat",
+          posLayoutUi.scanFirst && "pos-scan-first",
           scanFlash && "ring-4 ring-inset ring-green-500/70",
           touchMode && "pos-touch-mode",
         )}
         data-pos-layout={posLayout}
         style={{
           ...posUiCssVars(posUiMode, posColors),
-          ...(posLayout === "express" ? posExpressCssVars(posUiMode, posColors) : {}),
+          ...(posLayoutUi.flat ? posExpressCssVars(posUiMode, posColors) : {}),
           ...posProductCardSizeVars(productCardSize),
           background: "var(--pos-bg)",
           color: "var(--pos-text)",
@@ -4933,7 +4977,7 @@ ${rows}
         )}
 
         {/* TOP BAR */}
-        <div className="flex h-12 items-center gap-3 px-4 shrink-0 border-b" style={{background:"var(--pos-panel)",borderColor:"var(--pos-border)"}}>
+        <div className="pos-topbar flex h-12 items-center gap-3 px-4 shrink-0 border-b min-w-0" style={{background:"var(--pos-panel)",borderColor:"var(--pos-border)"}}>
           <div className="flex items-center gap-2.5 shrink-0">
             <button onClick={closePos} title="Exit POS" className="p-1.5 rounded-lg hover:bg-white/10 transition-colors"><Menu className="h-4 w-4 text-white/60"/></button>
             <button
@@ -4945,9 +4989,9 @@ ${rows}
             >
               {sidebarHidden ? <PanelLeft className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
-            <p className="text-[10px] leading-none font-semibold tracking-wide" style={{color:"var(--pos-muted)"}}>POS Terminal</p>
+            <p className="pos-tb-label text-[10px] leading-none font-semibold tracking-wide" style={{color:"var(--pos-muted)"}}>POS Terminal</p>
           </div>
-          <div className="flex-1 relative mx-4 max-w-xl">
+          <div className="pos-topbar-search flex-1 relative mx-2 max-w-xl" style={{ minWidth: "14rem" }}>
             <Scan className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4" style={{color:"var(--pos-muted)"}}/>
             <input
               ref={searchRef}
@@ -4962,7 +5006,7 @@ ${rows}
             />
             <kbd className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono rounded px-1.5 py-0.5" style={{background:"var(--pos-kbd)",color:"var(--pos-muted)"}}>F2</kbd>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="pos-topbar-actions flex items-center gap-2 shrink-0">
             {([
               { id: "hold-bill" as const, label: "Hold Bill", key: "F3", icon: PauseCircle, onClick: () => { if (items.length > 0) { handleHoldBill(); } else toast.info("Cart is empty"); } },
               { id: "held-bills" as const, label: "Held Bills", key: "F8", icon: PauseCircle, onClick: () => openHeldBillsPopup() },
@@ -4978,14 +5022,15 @@ ${rows}
                 key={btn.id}
                 onClick={btn.onClick}
                 className={cn("flex items-center gap-1.5 px-3 h-8 rounded-xl text-xs font-medium transition-all hover:opacity-90", btn.id === "customer" && "max-w-[180px]")}
+                aria-label={btn.label}
                 style={posToolbarBtnStyle(btn.id, uiMode, active)}
                 title={btn.id === "customer" ? (customer ? `${workspace.customerLabel}: ${customer.name}` : "Walk-In Customer") : btn.id === "reload" ? "Reload / Recharge (L)" : undefined}
               >
-                <btn.icon className="h-3.5 w-3.5 shrink-0"/>{btn.id === "customer" ? <span className="truncate">{btn.label}</span> : btn.label}{btn.key&&<span className="text-[10px] font-mono opacity-70 ml-0.5 shrink-0">{btn.key}</span>}
+                <btn.icon className="h-3.5 w-3.5 shrink-0"/>{btn.id === "customer" ? <span className="truncate">{btn.label}</span> : <span className="pos-tb-label">{btn.label}</span>}{btn.key&&<span className="pos-tb-key text-[10px] font-mono opacity-70 ml-0.5 shrink-0">{btn.key}</span>}
               </button>
             );})}
           </div>
-          <div className="flex items-center gap-2 ml-auto shrink-0">
+          <div className="pos-topbar-status flex items-center gap-2 ml-auto shrink-0">
             {(() => {
               const isDarkUi = !isPosLight;
               return (
@@ -5002,7 +5047,7 @@ ${rows}
                   }}
                 >
                   {isDarkUi ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-                  {isDarkUi ? "Dark" : "Light"}
+                  <span className="pos-tb-label">{isDarkUi ? "Dark" : "Light"}</span>
                 </button>
               );
             })()}
@@ -5013,8 +5058,8 @@ ${rows}
                 color: "#ffffff",
               }}
             >
-              <span className="h-1.5 w-1.5 rounded-full animate-pulse" style={{ background: isPosLight ? "#ffffff" : "#4ade80" }} />
-              Online
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: isPosLight ? "#ffffff" : "#4ade80" }} />
+              <span className="pos-tb-label">Online</span>
             </div>
             <button
               type="button"
@@ -5055,11 +5100,11 @@ ${rows}
                 color: "#ffffff",
               }}
             >
-              <Monitor className="h-3.5 w-3.5"/>Customer Screen
+              <Monitor className="h-3.5 w-3.5"/><span className="pos-tb-label">Customer Screen</span>
             </a>
             <div className="flex items-center gap-2 pl-2 border-l" style={{borderColor:"var(--pos-border)"}}>
               <div className="h-8 w-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0" style={{background:"var(--pos-accent-grad)"}}>{(activeCashier?.name ?? user?.name)?.[0]??"A"}</div>
-              <div>
+              <div className="pos-tb-user">
                 <p className="text-xs font-semibold leading-tight" style={{ color: "var(--pos-text)" }}>{activeCashier?.name ?? user?.name ?? "Admin"}</p>
                 <p className="text-[10px] leading-none" style={{color:"var(--pos-muted)"}}>
                   {activeCashier ? "Active cashier" : formatUserRole(user?.role)}
@@ -5096,7 +5141,7 @@ ${rows}
                 <ChevronLeft className="h-4 w-4" />
               </button>
             </div>
-            <nav className="flex-1 py-1 overflow-y-auto">
+            <nav className="pos-sidebar-nav flex-1 min-h-0 py-1 overflow-y-auto">
               {navItems.map((item, navIdx)=>{
                 if (item.id === "demo-product") return null;
                 if (item.id === "quick-product") {
@@ -5153,10 +5198,9 @@ ${rows}
                 );
               })}
             </nav>
-            <div className="mx-2 mb-2 p-3 rounded-xl overflow-hidden shrink-0 border" style={{background:"var(--pos-sales-bg)",borderColor:isPosLight?"var(--pos-border)":"transparent"}}>
+            <div className="pos-sidebar-sales mx-2 mb-2 p-3 rounded-xl overflow-hidden shrink-0 border" style={{background:"var(--pos-sales-bg)",borderColor:isPosLight?"var(--pos-border)":"transparent"}}>
               <p className="text-[10px] font-semibold uppercase tracking-wide mb-1" style={{color:"var(--pos-sales-muted)"}}>Today Sales</p>
               <p className="font-bold text-lg leading-tight" style={{color:"var(--pos-sales-fg)"}}>LKR {formatNumber(todayStats.sales)}</p>
-              <svg viewBox="0 0 80 24" className="w-full mt-1.5 opacity-60" fill="none"><polyline points="0,20 15,14 30,16 45,8 60,10 80,2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{color:"var(--pos-sales-fg)"}}/></svg>
               <div className="mt-1.5 space-y-0.5 text-[10px]" style={{color:"var(--pos-sales-muted)"}}>
                 <p>{todayStats.orders} Total Orders · {todayStats.items} Daily Items</p>
                 {todayStats.byCounter.map((counter) => (
@@ -5324,7 +5368,7 @@ ${rows}
                 className={cn(
                   "pos-checkout w-full max-h-[96vh] overflow-hidden rounded-2xl shadow-2xl flex flex-col",
                   posLayoutUi.checkoutWide ? "max-w-[min(96vw,1200px)]" : "max-w-5xl",
-                  posLayout !== "classic" && posLayout !== "express" && "pos-checkout-retail",
+                  posLayoutUi.retailUi && "pos-checkout-retail",
                 )}
                 data-pos-layout={posLayout}
                 style={{background:"var(--pos-panel)", boxShadow: "0 25px 50px rgba(0,0,0,0.35)"}}
@@ -6046,7 +6090,7 @@ ${rows}
 
         {/* BOTTOM BAR */}
         <div
-          className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 sm:px-4 py-2 min-h-14 border-t shrink-0 overflow-x-auto"
+          className="pos-bottombar flex flex-wrap items-center gap-x-3 gap-y-2 px-3 sm:px-4 py-2 min-h-14 border-t shrink-0 overflow-x-auto"
           style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}
         >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">

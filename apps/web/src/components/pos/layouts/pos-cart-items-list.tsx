@@ -29,7 +29,7 @@ type Props = {
   onEditQtyEnd: () => void;
 };
 
-function QtyControls({
+export function QtyControls({
   item,
   idx,
   editing,
