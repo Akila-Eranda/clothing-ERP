@@ -26,13 +26,15 @@ type Props<T extends SupplierOption> = {
   onSelect: (supplier: T) => void;
   loading?: boolean;
   disabled?: boolean;
+  /** Height / radius of the input, to match the form it sits in. */
+  inputClassName?: string;
 };
 
 /**
  * Searchable supplier picker (ARIA combobox + listbox). Filters the preloaded suppliers instantly; when the shop has
  * more suppliers than were preloaded it also runs a debounced server search (2+ characters) on /suppliers/lookup.
  */
-export function PosSupplierCombobox<T extends SupplierOption>({ suppliers, totalSuppliers, value, onSelect, loading, disabled }: Props<T>) {
+export function PosSupplierCombobox<T extends SupplierOption>({ suppliers, totalSuppliers, value, onSelect, loading, disabled, inputClassName = "h-10 rounded-xl" }: Props<T>) {
   const id = React.useId();
   const listId = `${id}-list`;
   const optionId = (i: number) => `${id}-opt-${i}`;
@@ -128,7 +130,7 @@ export function PosSupplierCombobox<T extends SupplierOption>({ suppliers, total
         onChange={(e) => { setQuery(e.target.value); setActive(0); if (!open) setOpen(true); }}
         onKeyDown={onKeyDown}
         onBlur={() => close()}
-        className="w-full h-10 rounded-xl text-sm pl-3 pr-9 text-white outline-none disabled:opacity-60"
+        className={`w-full ${inputClassName} text-sm pl-3 pr-9 text-white outline-none disabled:opacity-60`}
         style={{ background: "var(--pos-input)", border: "1px solid var(--pos-border)" }}
       />
       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" style={{ color: "var(--pos-muted)" }}>

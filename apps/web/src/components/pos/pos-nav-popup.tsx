@@ -2,16 +2,20 @@
 
 import * as React from "react";
 import { X } from "lucide-react";
+import { motion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
 
 /** Sidebar screens (customers, orders, reports…) open in this frame over the billing screen, so the bill stays in view. */
 export function PosNavPopup({
   title,
   icon: Icon,
+  size = "lg",
   onClose,
   children,
 }: {
   title: string;
+  /** md: forms (vouchers, settings, discounts) · lg: lists and tables (customers, orders, reports, returns, GRN). */
+  size?: "md" | "lg";
   icon?: LucideIcon;
   onClose: () => void;
   children: React.ReactNode;
@@ -24,23 +28,26 @@ export function PosNavPopup({
   }, []);
   return (
     <div
-      className="fixed inset-0 z-[105] flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-[105] flex items-center justify-center p-3 sm:p-6 backdrop-blur-[2px]"
       style={{ background: "var(--pos-overlay)" }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
         ref={dialogRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="pos-nav-popup w-full max-w-[1280px] h-full max-h-[min(900px,92vh)] flex flex-col rounded-xl border overflow-hidden outline-none"
+        className={`pos-nav-popup w-full ${size === "md" ? "max-w-[860px] h-[min(720px,90vh)]" : "max-w-[1140px] h-[min(820px,90vh)]"} flex flex-col rounded-2xl border overflow-hidden outline-none shadow-2xl`}
         style={{ background: "var(--pos-bg, var(--pos-panel))", borderColor: "var(--pos-border)" }}
       >
-        <div className="flex items-center justify-between gap-3 h-12 px-4 border-b shrink-0" style={{ borderColor: "var(--pos-border)", background: "var(--pos-panel)" }}>
+        <div className="flex items-center justify-between gap-3 h-14 px-5 border-b shrink-0" style={{ borderColor: "var(--pos-border)", background: "var(--pos-panel)" }}>
           <div className="flex items-center gap-2.5 min-w-0">
             {Icon && <Icon className="h-4 w-4 shrink-0" style={{ color: "var(--pos-accent)" }} />}
-            <h2 className="text-sm font-bold truncate" style={{ color: "var(--pos-text)" }}>{title}</h2>
+            <h2 className="text-base font-bold truncate" style={{ color: "var(--pos-text)" }}>{title}</h2>
           </div>
           <button
             type="button"
@@ -55,7 +62,7 @@ export function PosNavPopup({
           </button>
         </div>
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>
-      </div>
+      </motion.div>
     </div>
   );
 }

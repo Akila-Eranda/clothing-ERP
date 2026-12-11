@@ -4923,7 +4923,7 @@ ${rows}
             : activeNav === "settings" ? "POS settings"
             : nav?.label ?? "POS";
           return (
-            <PosNavPopup title={title} icon={nav?.icon} onClose={() => setActiveNav("products")}>
+            <PosNavPopup title={title} icon={nav?.icon} size={activeNav === "vouchers" || activeNav === "settings" || activeNav === "discounts" ? "md" : "lg"} onClose={() => setActiveNav("products")}>
               {renderCenter(activeNav)}
             </PosNavPopup>
           );

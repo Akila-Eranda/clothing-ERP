@@ -305,16 +305,29 @@ export function PosQuickExpensePanel({
   };
 
   const amt = parseFloat(amount);
+  const amtOk = Number.isFinite(amt) && amt > 0;
   const isExpense = mode === "expense";
-  const fromDrawer = method === "CASH";
   const submit = () => void (isExpense ? submitExpense() : submitSupplierPayment());
-  const label = "text-xs font-semibold";
-  const labelStyle = { color: "var(--pos-muted)" } as const;
-  const segBtn = (on: boolean) => ({
-    background: on ? "var(--pos-text)" : "transparent",
-    color: on ? "var(--pos-panel)" : "var(--pos-text-soft)",
-    border: `1px solid ${on ? "var(--pos-text)" : "var(--pos-border)"}`,
+  const methodLabel = PAY_METHODS.find((m) => m.value === method)?.label ?? method;
+  const balanceAfter = Math.max(0, supplierOutstanding - (amtOk ? amt : 0));
+  const toWallet = amtOk && amt > supplierOutstanding + 0.01 ? amt - supplierOutstanding : 0;
+
+  const lblBase = "text-[11px] font-semibold uppercase tracking-wider";
+  // Every field: same label row height, same 44px control height, same radius.
+  const lbl = `flex items-center h-7 mb-1 ${lblBase}`;
+  const muted = { color: "var(--pos-muted)" } as const;
+  const text = { color: "var(--pos-text)" } as const;
+  const choice = (on: boolean) => ({
+    background: on ? "rgba(var(--pos-accent-rgb),0.14)" : "var(--pos-input)",
+    color: on ? "var(--pos-accent)" : "var(--pos-text-soft)",
+    border: `1px solid ${on ? "var(--pos-accent)" : "var(--pos-border)"}`,
   });
+  const SummaryRow = ({ k, v, strong, color }: { k: string; v: React.ReactNode; strong?: boolean; color?: string }) => (
+    <div className="flex items-baseline justify-between gap-3 py-1.5">
+      <span className="text-xs" style={muted}>{k}</span>
+      <span className={`text-sm tabular-nums text-right truncate ${strong ? "font-bold" : "font-medium"}`} style={{ color: color ?? "var(--pos-text)" }}>{v}</span>
+    </div>
+  );
 
   return (
     <div
@@ -330,45 +343,23 @@ export function PosQuickExpensePanel({
         tabIndex={-1}
         onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}
         onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); onBack(); } }}
-        className="w-full max-w-[920px] max-h-[90vh] flex flex-col rounded-xl border overflow-hidden outline-none"
+        className="w-full max-w-[960px] max-h-[min(720px,94vh)] flex flex-col rounded-xl border overflow-hidden outline-none shadow-2xl"
         style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}
       >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 shrink-0">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-lg flex items-center justify-center shrink-0" style={{ background: "var(--pos-warn-bg)" }}>
-              {isExpense ? <TrendingDown className="h-5 w-5" style={{ color: "var(--pos-warn)" }} /> : <Truck className="h-5 w-5" style={{ color: "var(--pos-accent)" }} />}
-            </div>
-            <div className="min-w-0">
-              <h2 id="pos-qe-title" className="text-lg font-bold leading-tight" style={{ color: "var(--pos-text)" }}>
-                {isExpense ? "Quick expense" : "Supplier payment"}
-              </h2>
-              <p className="text-sm" style={{ color: "var(--pos-muted)" }}>
-                {isExpense
-                  ? "Pay a shop expense from the counter: petty cash, transport, bags."
-                  : "Pay a supplier from the counter, applied to their oldest open bills first."}
-                {" "}<span className="font-medium">{profile.label}</span>
-              </p>
-            </div>
+        {/* Header: title + mode switch on one line */}
+        <div className="flex items-center gap-4 px-5 h-16 border-b shrink-0" style={{ borderColor: "var(--pos-border)" }}>
+          <div className="min-w-0 flex-1">
+            <h2 id="pos-qe-title" className="text-base font-bold leading-tight" style={text}>
+              {isExpense ? "Record expense" : "Pay supplier"}
+            </h2>
+            <p className="text-xs truncate" style={muted}>
+              {isExpense ? "Money paid out for the shop" : "Settles the oldest open bills first"} · {profile.label}
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={onBack}
-            disabled={busy}
-            className="h-9 w-9 rounded-lg flex items-center justify-center shrink-0 hover:bg-white/10 disabled:opacity-40"
-            aria-label="Close (Esc)"
-            title="Close (Esc)"
-          >
-            <X className="h-5 w-5" style={{ color: "var(--pos-muted)" }} />
-          </button>
-        </div>
-
-        {/* Mode */}
-        <div className="px-6 pb-4 shrink-0">
-          <div role="tablist" aria-label="What are you paying?" className="grid grid-cols-2 gap-1 p-1 rounded-lg" style={{ background: "var(--pos-input)" }}>
+          <div role="tablist" aria-label="Payment type" className="flex p-0.5 rounded-lg shrink-0" style={{ background: "var(--pos-input)", border: "1px solid var(--pos-border)" }}>
             {([
-              { id: "expense" as const, label: "Shop expense", icon: TrendingDown },
-              { id: "supplier" as const, label: "Supplier payment", icon: Truck },
+              { id: "expense" as const, label: "Expense", icon: TrendingDown },
+              { id: "supplier" as const, label: "Supplier", icon: Truck },
             ]).map((tab) => {
               const on = mode === tab.id;
               return (
@@ -379,28 +370,35 @@ export function PosQuickExpensePanel({
                   aria-selected={on}
                   onClick={() => setMode(tab.id)}
                   disabled={busy}
-                  className="h-10 rounded-md flex items-center justify-center gap-2 text-sm font-semibold transition-colors"
-                  style={{
-                    background: on ? "var(--pos-panel)" : "transparent",
-                    color: on ? "var(--pos-text)" : "var(--pos-muted)",
-                    boxShadow: on ? "0 1px 2px rgba(0,0,0,0.12)" : "none",
-                  }}
+                  className="h-8 px-3.5 rounded-md flex items-center gap-1.5 text-xs font-semibold transition-colors"
+                  style={{ background: on ? "var(--pos-panel)" : "transparent", color: on ? "var(--pos-text)" : "var(--pos-muted)", boxShadow: on ? "0 1px 2px rgba(0,0,0,0.25)" : "none" }}
                 >
-                  <tab.icon className="h-4 w-4" />
+                  <tab.icon className="h-3.5 w-3.5" />
                   {tab.label}
                 </button>
               );
             })}
           </div>
+          <button
+            type="button"
+            onClick={onBack}
+            disabled={busy}
+            className="h-8 w-8 rounded-md flex items-center justify-center shrink-0 hover:bg-white/10 disabled:opacity-40"
+            aria-label="Close (Esc)"
+            title="Close (Esc)"
+          >
+            <X className="h-4 w-4" style={muted} />
+          </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_280px] border-t" style={{ borderColor: "var(--pos-border)" }}>
-          <div className="overflow-y-auto px-6 py-5 space-y-5">
-            {mode === "supplier" && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className={label} style={labelStyle}>Supplier</label>
+        <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_300px]">
+          {/* Form */}
+          <div className="overflow-y-auto px-5 py-4 space-y-3">
+            {!isExpense && (
+              <div>
+                <div className="flex items-center justify-between h-7 mb-1">
+                  <span className={lblBase} style={muted}>Supplier</span>
                   <PosRegisterSupplier
                     disabled={busy}
                     onRegistered={(s) => {
@@ -420,6 +418,7 @@ export function PosQuickExpensePanel({
                     value={supplierId}
                     loading={supplierLoading}
                     disabled={busy}
+                    inputClassName="h-11 rounded-lg"
                     onSelect={(s) => {
                       setSuppliers((prev) => (prev.some((x) => x.id === s.id) ? prev : [...prev, s]));
                       setSupplierId(s.id);
@@ -430,64 +429,49 @@ export function PosQuickExpensePanel({
                     type="button"
                     onClick={() => void loadSuppliers()}
                     disabled={supplierLoading || busy}
-                    className="h-10 w-10 rounded-lg flex items-center justify-center shrink-0 hover:bg-white/10 disabled:opacity-50"
+                    className="h-11 w-11 rounded-lg flex items-center justify-center shrink-0 hover:bg-white/10 disabled:opacity-50"
                     style={{ border: "1px solid var(--pos-border)", color: "var(--pos-muted)" }}
                     aria-label="Reload suppliers"
+                    title="Reload suppliers"
                   >
                     <RefreshCw className={`h-4 w-4 ${supplierLoading ? "animate-spin" : ""}`} />
                   </button>
                 </div>
-                {selectedSupplier && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="px-3 py-2.5 rounded-lg border" style={{ borderColor: "var(--pos-border)", background: "var(--pos-input)" }}>
-                      <p className="text-[11px] font-semibold uppercase tracking-wide" style={labelStyle}>Outstanding</p>
-                      <p className="text-base font-bold tabular-nums" style={{ color: (selectedSupplier.balance ?? 0) > 0 ? "var(--pos-warn-soft)" : "var(--pos-success)" }}>
-                        LKR {formatNumber(selectedSupplier.balance ?? 0)}
-                      </p>
-                    </div>
-                    <div className="px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2" style={{ borderColor: "var(--pos-border)", background: "var(--pos-input)" }}>
-                      <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-wide" style={labelStyle}>Supplier wallet</p>
-                        <p className="text-base font-bold tabular-nums" style={{ color: "var(--pos-success)" }}>LKR {formatNumber(supplierWallet)}</p>
-                      </div>
-                      {supplierWallet > 0.009 && supplierOutstanding > 0.009 && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={async () => {
-                            try {
-                              const applyAmount = Math.min(supplierWallet, supplierOutstanding);
-                              const result = await api.post<{ applied: number; advanceBalance: number }>(`/suppliers/${supplierId}/ap/advance/apply`, { amount: applyAmount });
-                              setSupplierAdvance(result.data.advanceBalance);
-                              await loadSuppliers();
-                              toast.success(`Supplier wallet applied: LKR ${formatNumber(result.data.applied)}`);
-                            } catch (e: unknown) {
-                              toast.error((e as Error).message ?? "Could not apply supplier wallet");
-                            }
-                          }}
-                          className="px-2.5 h-8 rounded-md text-xs font-semibold text-white disabled:opacity-50"
-                          style={{ background: "var(--pos-success)" }}
-                        >
-                          Apply
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {selectedSupplier && (supplierOutstanding <= 0.009 || amt > supplierOutstanding + 0.01) && (
-                  <label className="flex items-center gap-2 text-sm" style={{ color: "var(--pos-text-soft)" }}>
-                    <input type="checkbox" checked={keepSupplierAdvance} onChange={(e) => setKeepSupplierAdvance(e.target.checked)} />
-                    Keep the amount above the outstanding in the supplier wallet
-                  </label>
-                )}
+              </div>
+            )}
+
+            {isExpense && (
+              <div>
+                <label htmlFor="pos-qe-desc" className={lbl} style={muted}>Description</label>
+                <input
+                  id="pos-qe-desc"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="e.g. Three-wheeler hire, packing bags"
+                  className={INPUT_CLS}
+                  style={INPUT_STYLE}
+                  autoFocus
+                />
               </div>
             )}
 
             {/* Amount */}
-            <div className="space-y-2">
-              <label htmlFor="pos-qe-amount" className={label} style={labelStyle}>Amount</label>
-              <div className="flex items-center gap-2 h-14 px-4 rounded-lg border-2 focus-within:border-[var(--pos-accent)]" style={{ borderColor: "var(--pos-border)", background: "var(--pos-input)" }}>
-                <span className="text-base font-semibold" style={labelStyle}>LKR</span>
+            <div>
+              <div className="flex items-center justify-between h-7 mb-1">
+                <label htmlFor="pos-qe-amount" className={lblBase} style={muted}>Amount</label>
+                {!isExpense && supplierOutstanding > 0.009 && (
+                  <button
+                    type="button"
+                    onClick={() => setAmount(String(supplierOutstanding))}
+                    className="text-xs font-semibold hover:underline"
+                    style={{ color: "var(--pos-accent)" }}
+                  >
+                    Pay full · {formatNumber(supplierOutstanding)}
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 h-11 px-3 rounded-lg focus-within:border-[var(--pos-accent)]" style={{ background: "var(--pos-input)", border: "1px solid var(--pos-border)" }}>
+                <span className="text-sm font-semibold" style={muted}>LKR</span>
                 <input
                   id="pos-qe-amount"
                   type="number"
@@ -497,97 +481,90 @@ export function PosQuickExpensePanel({
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0.00"
-                  className="flex-1 min-w-0 bg-transparent outline-none text-3xl font-bold tabular-nums"
-                  style={{ color: "var(--pos-text)" }}
-                  autoFocus
+                  className="flex-1 min-w-0 bg-transparent outline-none text-lg font-bold tabular-nums text-right"
+                  style={text}
+                  autoFocus={!isExpense}
                 />
               </div>
+              {!isExpense && selectedSupplier && (supplierOutstanding <= 0.009 || toWallet > 0) && (
+                <label className="mt-2 flex items-center gap-2 text-xs" style={{ color: "var(--pos-text-soft)" }}>
+                  <input type="checkbox" checked={keepSupplierAdvance} onChange={(e) => setKeepSupplierAdvance(e.target.checked)} />
+                  Keep the extra amount in the supplier wallet
+                </label>
+              )}
             </div>
 
             {isExpense && (
-              <>
-                <div className="space-y-2">
-                  <label htmlFor="pos-qe-desc" className={label} style={labelStyle}>What is it for?</label>
-                  <input
-                    id="pos-qe-desc"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="e.g. Three-wheeler hire, packing bags"
-                    className={INPUT_CLS}
-                    style={INPUT_STYLE}
-                  />
+              <div>
+                <span className={lbl} style={muted}>Category</span>
+                <div className="grid grid-cols-3 gap-2">
+                  {EXPENSE_CATEGORIES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-pressed={categoryId === c}
+                      onClick={() => setCategoryId(c)}
+                      className="h-11 px-2 rounded-lg text-sm font-semibold truncate transition-colors"
+                      style={choice(categoryId === c)}
+                    >
+                      {c}
+                    </button>
+                  ))}
                 </div>
-                <fieldset className="space-y-2">
-                  <legend className={`${label} mb-2`} style={labelStyle}>Category</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        aria-pressed={categoryId === c}
-                        onClick={() => setCategoryId(c)}
-                        className="h-9 px-3.5 rounded-full text-sm font-medium transition-colors"
-                        style={segBtn(categoryId === c)}
-                      >
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-              </>
+              </div>
             )}
 
-            <fieldset className="space-y-2">
-              <legend className={`${label} mb-2`} style={labelStyle}>Paid by</legend>
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            <div>
+              <span className={lbl} style={muted}>Paid by</span>
+              <div className="grid grid-cols-5 gap-2">
                 {PAY_METHODS.map((m) => (
                   <button
                     key={m.value}
                     type="button"
                     aria-pressed={method === m.value}
                     onClick={() => setMethod(m.value)}
-                    className="h-10 rounded-lg text-sm font-semibold transition-colors"
-                    style={segBtn(method === m.value)}
+                    className="h-11 px-1 rounded-lg text-sm font-semibold truncate transition-colors"
+                    style={choice(method === m.value)}
                   >
-                    {m.label}
+                    {m.value === "BANK_TRANSFER" ? "Bank" : m.label}
                   </button>
                 ))}
               </div>
-            </fieldset>
+            </div>
 
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-3">
               {isExpense && (
-                <div className="space-y-2">
-                  <label htmlFor="pos-qe-date" className={label} style={labelStyle}>Date</label>
+                <div>
+                  <label htmlFor="pos-qe-date" className={lbl} style={muted}>Date</label>
                   <input id="pos-qe-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={INPUT_CLS} style={INPUT_STYLE} />
                 </div>
               )}
-              <div className="space-y-2">
-                <label htmlFor="pos-qe-ref" className={label} style={labelStyle}>{method === "CHEQUE" ? "Cheque number" : "Reference (optional)"}</label>
+              <div>
+                <label htmlFor="pos-qe-ref" className={lbl} style={muted}>{method === "CHEQUE" ? "Cheque no." : "Reference"}</label>
                 <input
                   id="pos-qe-ref"
                   value={reference}
                   onChange={(e) => setReference(e.target.value)}
-                  placeholder={method === "CHEQUE" ? "Cheque number" : "Receipt or bill number"}
+                  placeholder={method === "CHEQUE" ? "Cheque number" : "Bill / receipt no. (optional)"}
                   className={INPUT_CLS}
                   style={INPUT_STYLE}
                 />
               </div>
               {method === "CHEQUE" && (
-                <div className="space-y-2">
-                  <label htmlFor="pos-qe-chqdate" className={label} style={labelStyle}>Cheque date</label>
+                <div>
+                  <label htmlFor="pos-qe-chqdate" className={lbl} style={muted}>Cheque date</label>
                   <input id="pos-qe-chqdate" type="date" value={chequeDue} min="2000-01-01" max="2099-12-31" onChange={(e) => setChequeDue(e.target.value)} className={INPUT_CLS} style={INPUT_STYLE} />
                 </div>
               )}
               {!isExpense && (
-                <div className="space-y-2 sm:col-span-2">
-                  <label htmlFor="pos-qe-notes" className={label} style={labelStyle}>Note (optional)</label>
-                  <input id="pos-qe-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Note for this payment" className={INPUT_CLS} style={INPUT_STYLE} />
+                <div>
+                  <label htmlFor="pos-qe-notes" className={lbl} style={muted}>Note</label>
+                  <input id="pos-qe-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" className={INPUT_CLS} style={INPUT_STYLE} />
                 </div>
               )}
               {(method === "CHEQUE" || (!isExpense && method === "BANK_TRANSFER")) && (
-                <div className="space-y-2 sm:col-span-2">
-                  <label htmlFor="pos-qe-bank" className={label} style={labelStyle}>Our bank account</label>
+                <div className="col-span-2">
+                  <label htmlFor="pos-qe-bank" className={lbl} style={muted}>Pay from bank account</label>
                   <select id="pos-qe-bank" value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} disabled={busy} className={INPUT_CLS} style={INPUT_STYLE}>
                     <option value="">
                       {selectableBanks.length === 0 ? "No bank accounts — add one in Accounting → Banks" : "Select bank account…"}
@@ -605,35 +582,89 @@ export function PosQuickExpensePanel({
             </div>
           </div>
 
-          {/* Recent */}
+          {/* Summary + recent */}
           <aside className="hidden md:flex flex-col min-h-0 border-l" style={{ borderColor: "var(--pos-border)", background: "var(--pos-elevated)" }}>
-            <p className="px-5 pt-5 pb-3 text-xs font-semibold uppercase tracking-wide shrink-0" style={labelStyle}>
-              {isExpense ? "Recent expenses" : "Recent supplier payments"}
+            <div className="px-5 pt-4 pb-3 border-b shrink-0" style={{ borderColor: "var(--pos-border)" }}>
+              <p className={lbl} style={muted}>Summary</p>
+              {isExpense ? (
+                <>
+                  <SummaryRow k="Category" v={categoryId} />
+                  <SummaryRow k="Paid by" v={methodLabel} />
+                  <SummaryRow k="Date" v={date ? new Date(date).toLocaleDateString("en-LK", { day: "2-digit", month: "short", year: "numeric" }) : "—"} />
+                </>
+              ) : (
+                <>
+                  <SummaryRow k="Supplier" v={selectedSupplier?.name ?? "Not selected"} color={selectedSupplier ? undefined : "var(--pos-muted)"} />
+                  <SummaryRow k="Outstanding" v={`LKR ${formatNumber(supplierOutstanding)}`} color={supplierOutstanding > 0.009 ? "var(--pos-warn-soft)" : undefined} />
+                  <div className="flex items-center justify-between gap-2 py-1.5">
+                    <span className="text-xs" style={muted}>Supplier wallet</span>
+                    <span className="flex items-center gap-2">
+                      {supplierWallet > 0.009 && supplierOutstanding > 0.009 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            try {
+                              const applyAmount = Math.min(supplierWallet, supplierOutstanding);
+                              const result = await api.post<{ applied: number; advanceBalance: number }>(`/suppliers/${supplierId}/ap/advance/apply`, { amount: applyAmount });
+                              setSupplierAdvance(result.data.advanceBalance);
+                              await loadSuppliers();
+                              toast.success(`Supplier wallet applied: LKR ${formatNumber(result.data.applied)}`);
+                            } catch (e: unknown) {
+                              toast.error((e as Error).message ?? "Could not apply supplier wallet");
+                            }
+                          }}
+                          className="text-[11px] font-semibold hover:underline disabled:opacity-50"
+                          style={{ color: "var(--pos-accent)" }}
+                        >
+                          Apply
+                        </button>
+                      )}
+                      <span className="text-sm font-medium tabular-nums" style={{ color: "var(--pos-success)" }}>LKR {formatNumber(supplierWallet)}</span>
+                    </span>
+                  </div>
+                  <SummaryRow k="Paid by" v={methodLabel} />
+                </>
+              )}
+              <div className="mt-2 pt-2.5 border-t flex items-baseline justify-between" style={{ borderColor: "var(--pos-border)" }}>
+                <span className="text-xs font-semibold" style={muted}>{isExpense ? "Total" : "Paying now"}</span>
+                <span className="text-xl font-bold tabular-nums" style={text}>LKR {formatNumber(amtOk ? amt : 0)}</span>
+              </div>
+              {!isExpense && selectedSupplier && (
+                <SummaryRow
+                  k={toWallet > 0 ? (keepSupplierAdvance ? "To wallet" : "Over outstanding") : "Balance after"}
+                  v={`LKR ${formatNumber(toWallet > 0 ? toWallet : balanceAfter)}`}
+                  color={toWallet > 0 ? "var(--pos-warn-soft)" : balanceAfter > 0.009 ? "var(--pos-text-soft)" : "var(--pos-success)"}
+                />
+              )}
+            </div>
+            <p className="px-5 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider shrink-0" style={muted}>
+              {isExpense ? "Recent expenses" : "Recent payments"}
             </p>
-            <ul className="flex-1 overflow-y-auto px-5 pb-5 space-y-1">
+            <ul className="flex-1 overflow-y-auto px-5 pb-4">
               {(isExpense ? recent.length : recentPayments.length) === 0 && (
-                <li className="text-sm" style={{ color: "var(--pos-muted-2)" }}>Nothing yet</li>
+                <li className="text-xs py-2" style={{ color: "var(--pos-muted-2)" }}>No entries yet</li>
               )}
               {isExpense
                 ? recent.map((e) => (
-                    <li key={e.id} className="py-2 border-b" style={{ borderColor: "var(--pos-border)" }}>
-                      <div className="flex justify-between gap-2 text-sm">
-                        <span className="font-medium truncate" style={{ color: "var(--pos-text)" }}>{e.description}</span>
-                        <span className="font-semibold tabular-nums shrink-0" style={{ color: "var(--pos-text)" }}>{formatNumber(e.amount)}</span>
+                    <li key={e.id} className="py-2 border-b last:border-0" style={{ borderColor: "var(--pos-border)" }}>
+                      <div className="flex justify-between gap-2 text-xs">
+                        <span className="font-medium truncate" style={text}>{e.description}</span>
+                        <span className="font-semibold tabular-nums shrink-0" style={text}>{formatNumber(e.amount)}</span>
                       </div>
-                      <p className="text-xs" style={labelStyle}>
-                        {e.categoryId || "—"} · {e.paymentMethod} · {new Date(e.date).toLocaleDateString("en-LK", { day: "2-digit", month: "short" })}
+                      <p className="text-[11px] mt-0.5" style={muted}>
+                        {e.categoryId || "—"} · {new Date(e.date).toLocaleDateString("en-LK", { day: "2-digit", month: "short" })}
                       </p>
                     </li>
                   ))
                 : recentPayments.map((p) => (
-                    <li key={p.id} className="py-2 border-b" style={{ borderColor: "var(--pos-border)" }}>
-                      <div className="flex justify-between gap-2 text-sm">
-                        <span className="font-medium truncate" style={{ color: "var(--pos-text)" }}>{p.supplier?.name ?? "Supplier"}</span>
-                        <span className="font-semibold tabular-nums shrink-0" style={{ color: "var(--pos-text)" }}>{formatNumber(p.amount)}</span>
+                    <li key={p.id} className="py-2 border-b last:border-0" style={{ borderColor: "var(--pos-border)" }}>
+                      <div className="flex justify-between gap-2 text-xs">
+                        <span className="font-medium truncate" style={text}>{p.supplier?.name ?? "Supplier"}</span>
+                        <span className="font-semibold tabular-nums shrink-0" style={text}>{formatNumber(p.amount)}</span>
                       </div>
-                      <p className="text-xs" style={labelStyle}>
-                        {p.method}{p.reference ? ` · ${p.reference}` : ""} · {new Date(p.paidAt).toLocaleDateString("en-LK", { day: "2-digit", month: "short" })}
+                      <p className="text-[11px] mt-0.5" style={muted}>
+                        {p.method.replace(/_/g, " ").toLowerCase()}{p.reference ? ` · ${p.reference}` : ""} · {new Date(p.paidAt).toLocaleDateString("en-LK", { day: "2-digit", month: "short" })}
                       </p>
                     </li>
                   ))}
@@ -642,30 +673,28 @@ export function PosQuickExpensePanel({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t shrink-0" style={{ borderColor: "var(--pos-border)" }}>
-          <p className="text-sm tabular-nums min-w-0 truncate" style={labelStyle}>
-            {amt > 0
-              ? <>LKR <span className="font-bold" style={{ color: "var(--pos-text)" }}>{formatNumber(amt)}</span>{fromDrawer ? " out of the cash drawer" : ` by ${method.replace(/_/g, " ").toLowerCase()}`}</>
-              : "A manager approves payments above your limit."}
+        <div className="flex items-center justify-between gap-3 px-5 h-16 border-t shrink-0" style={{ borderColor: "var(--pos-border)" }}>
+          <p className="text-xs min-w-0 truncate" style={muted}>
+            {method === "CASH" ? "Paid from the cash drawer" : `Paid by ${methodLabel.toLowerCase()}`} · Enter to save · Esc to close
           </p>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onBack}
               disabled={busy}
-              className="h-11 px-4 rounded-lg text-sm font-semibold disabled:opacity-40"
+              className="h-11 px-5 rounded-lg text-sm font-semibold hover:bg-white/5 disabled:opacity-40"
               style={{ border: "1px solid var(--pos-border)", color: "var(--pos-text-soft)" }}
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={busy}
-              className="h-11 px-5 rounded-lg flex items-center gap-2 text-sm font-bold text-white disabled:opacity-50"
-              style={{ background: isExpense ? "var(--pos-warn)" : "var(--pos-accent)" }}
+              disabled={busy || !amtOk || (!isExpense && !supplierId)}
+              className="h-11 px-5 min-w-[180px] rounded-lg flex items-center justify-center gap-2 text-sm font-bold text-white disabled:opacity-50"
+              style={{ background: "var(--pos-accent)" }}
             >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : isExpense ? <TrendingDown className="h-4 w-4" /> : <Banknote className="h-4 w-4" />}
-              {isExpense ? "Record expense" : "Pay supplier"}
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Banknote className="h-4 w-4" />}
+              {isExpense ? "Save" : "Pay"}{amtOk ? ` LKR ${formatNumber(amt)}` : ""}
             </button>
           </div>
         </div>
