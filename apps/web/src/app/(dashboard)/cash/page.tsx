@@ -58,6 +58,8 @@ interface CashRegister {
   expectedCash?: number | null;
   actualCash?: number | null;
   variance?: number | null;
+  /** Blind cash count: the API hid the drawer figures (they arrive as null, never as 0). */
+  blindCount?: boolean;
   status: "OPEN" | "CLOSED" | "PENDING_APPROVAL";
   cashierName?: string;
   denominationCount?: Record<string, number>;
@@ -404,12 +406,15 @@ export default function CashManagementPage() {
   const cashierName = active?.cashierName ?? user?.name ?? "Cashier";
   const todayLabel = new Date().toLocaleDateString("en-LK", { day: "2-digit", month: "short", year: "numeric" });
   const summary = active?.summary;
+  const blind = active?.blindCount === true || (!!summary && (summary.expectedCash as number | null) === null);
+  /** A drawer figure: "Hidden" during a blind count (the API sends null), never a misleading 0. */
+  const fig = (v: unknown) => (blind && (v === null || v === undefined) ? "Hidden" : `LKR ${formatNumber(Number(v ?? 0))}`);
   const actualTotal = denominationTotal(denominations);
   const periodExpected = isViewingToday && shiftOpen
     ? (summary?.expectedCash ?? active?.expectedCash ?? today?.expected ?? 0)
     : (today?.expected ?? 0);
   const expected = periodExpected;
-  const variancePreview = actualTotal > 0 ? actualTotal - expected : 0;
+  const variancePreview = !blind && actualTotal > 0 ? actualTotal - expected : 0;
   const needsApprovalPreview = Math.abs(variancePreview) > VARIANCE_THRESHOLD;
   const movements = active?.movements ?? [];
   const autoSalesTotal = movements.filter((m) => m.type === "SALE").reduce((s, m) => s + m.amount, 0);
@@ -732,19 +737,19 @@ export default function CashManagementPage() {
                     </div>
                     {[
                       ["Opening float", summary?.openingCash ?? active!.openingCash],
-                      ["POS cash sales", summary?.cashSales ?? autoSalesTotal],
-                      ["Cash in", summary?.cashReceived ?? 0],
-                      ["Cash out / expenses", summary?.cashExpenses ?? 0],
-                      ["Refunds", summary?.cashRefunds ?? 0],
+                      ["POS cash sales", blind ? summary?.cashSales : (summary?.cashSales ?? autoSalesTotal)],
+                      ["Cash in", blind ? summary?.cashReceived : (summary?.cashReceived ?? 0)],
+                      ["Cash out / expenses", blind ? summary?.cashExpenses : (summary?.cashExpenses ?? 0)],
+                      ["Refunds", blind ? summary?.cashRefunds : (summary?.cashRefunds ?? 0)],
                     ].map(([label, val]) => (
                       <div key={String(label)} className="flex justify-between py-1 border-b border-dashed">
                         <span className="text-muted-foreground">{label}</span>
-                        <span className="font-semibold tabular-nums">LKR {formatNumber(Number(val))}</span>
+                        <span className="font-semibold tabular-nums">{fig(val)}</span>
                       </div>
                     ))}
                     <div className="flex justify-between pt-2 font-bold text-base">
                       <span>Expected in drawer</span>
-                      <span className="text-success-text tabular-nums">LKR {formatNumber(expected)}</span>
+                      <span className="text-success-text tabular-nums">{blind ? "Hidden (blind count)" : `LKR ${formatNumber(expected)}`}</span>
                     </div>
                     <p className="text-[10px] text-muted-foreground flex items-center gap-1">
                       <RefreshCw className="h-3 w-3" /> Auto-refreshes every 30s · POS sales recorded automatically
@@ -947,19 +952,19 @@ export default function CashManagementPage() {
                   <CardContent className="space-y-3 text-sm">
                     {[
                       ["Opening Cash", summary?.openingCash ?? active!.openingCash],
-                      ["Cash Sales (auto)", summary?.cashSales ?? autoSalesTotal],
-                      ["Cash Received", summary?.cashReceived ?? 0],
-                      ["Cash Expenses", summary?.cashExpenses ?? 0],
-                      ["Cash Refunds (auto)", summary?.cashRefunds ?? 0],
+                      ["Cash Sales (auto)", blind ? summary?.cashSales : (summary?.cashSales ?? autoSalesTotal)],
+                      ["Cash Received", blind ? summary?.cashReceived : (summary?.cashReceived ?? 0)],
+                      ["Cash Expenses", blind ? summary?.cashExpenses : (summary?.cashExpenses ?? 0)],
+                      ["Cash Refunds (auto)", blind ? summary?.cashRefunds : (summary?.cashRefunds ?? 0)],
                     ].map(([label, val]) => (
                       <div key={String(label)} className="flex justify-between py-1.5 border-b border-dashed">
                         <span className="text-muted-foreground">{label}</span>
-                        <span className="font-semibold tabular-nums">LKR {formatNumber(Number(val))}</span>
+                        <span className="font-semibold tabular-nums">{fig(val)}</span>
                       </div>
                     ))}
                     <div className="flex justify-between py-2 font-bold text-base">
                       <span>Expected Cash</span>
-                      <span className="text-success-text tabular-nums">LKR {formatNumber(expected)}</span>
+                      <span className="text-success-text tabular-nums">{blind ? "Hidden (blind count)" : `LKR ${formatNumber(expected)}`}</span>
                     </div>
                   </CardContent>
                 </Card>
@@ -970,7 +975,7 @@ export default function CashManagementPage() {
                   </CardHeader>
                   <CardContent>
                     <DenominationInput value={denominations} onChange={setDenominations} />
-                    {actualTotal > 0 && (
+                    {actualTotal > 0 && !blind && (
                       <div className="mt-4 space-y-2 rounded-xl bg-muted/50 border p-4 text-sm">
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Expected</span>

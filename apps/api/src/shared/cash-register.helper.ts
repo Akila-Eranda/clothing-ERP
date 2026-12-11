@@ -501,33 +501,76 @@ export async function takeRefundCashFromWallet(
 ) {
   const amount = Math.round(opts.amount * 100) / 100;
   if (!(amount > 0)) return null;
-  const wallet = await ensureCashierWallet(tx, opts.tenantId, opts.branchId, opts.cashierId, opts.counterId);
-  await tx.$queryRaw`SELECT "id" FROM "cash_registers" WHERE "id" = ${wallet.id} FOR UPDATE`;
-  const locked = await tx.cashRegister.findFirst({
-    where: { id: wallet.id, tenantId: opts.tenantId },
-    select: { status: true, clearedAt: true, openingCash: true, movements: { select: { type: true, amount: true } } },
-  });
-  if (!locked || locked.status !== CashRegisterStatus.OPEN || locked.clearedAt) {
-    throw new BadRequestException('The cash drawer was closed or handed over. Reopen the shift and try again.');
+  const own = await ensureCashierWallet(tx, opts.tenantId, opts.branchId, opts.cashierId, opts.counterId);
+  // Cashiers sharing a counter drawer (F12 switch): the refund is paid from the drawer, so it can draw on the
+  // other open wallets of the same counter when the till cashier's own wallet does not hold enough.
+  const siblings = own.counterId
+    ? await tx.cashRegister.findMany({
+        where: { tenantId: opts.tenantId, branchId: opts.branchId, counterId: own.counterId, status: CashRegisterStatus.OPEN, clearedAt: null, id: { not: own.id } },
+        select: { id: true },
+        orderBy: { openingTime: 'asc' },
+      })
+    : [];
+  const ids = [own.id, ...siblings.map((x) => x.id)];
+  for (const id of ids) await tx.$queryRaw`SELECT "id" FROM "cash_registers" WHERE "id" = ${id} FOR UPDATE`;
+  const wallets: { id: string; available: number }[] = [];
+  for (const id of ids) {
+    const locked = await tx.cashRegister.findFirst({
+      where: { id, tenantId: opts.tenantId },
+      select: { status: true, clearedAt: true, openingCash: true, movements: { select: { type: true, amount: true } } },
+    });
+    if (!locked || locked.status !== CashRegisterStatus.OPEN || locked.clearedAt) {
+      if (id === own.id) throw new BadRequestException('The cash drawer was closed or handed over. Reopen the shift and try again.');
+      continue;
+    }
+    wallets.push({ id, available: computeExpectedCashFromMovements(locked.openingCash, locked.movements) });
   }
-  const available = computeExpectedCashFromMovements(locked.openingCash, locked.movements);
-  if (amount > available + 0.001) {
+  const plan = allocateRefundAcrossWallets(amount, wallets);
+  if (!plan) {
+    const available = wallets.reduce((t, w) => t + Math.max(0, w.available), 0);
     throw new BadRequestException(
       `Not enough cash in the drawer for this refund (cash part LKR ${amount.toFixed(2)}, available LKR ${available.toFixed(2)})`,
     );
   }
-  return tx.cashMovement.create({
-    data: {
-      tenantId: opts.tenantId,
-      registerId: wallet.id,
-      type: CashMovementType.REFUND,
-      amount,
-      reference: opts.returnId,
-      description: `Refund ${opts.returnNumber}`,
-      createdById: opts.cashierId,
-      authorizedById: opts.authorizedById ?? null,
-    },
-  });
+  let first: Awaited<ReturnType<typeof tx.cashMovement.create>> | null = null;
+  for (const part of plan) {
+    const movement = await tx.cashMovement.create({
+      data: {
+        tenantId: opts.tenantId,
+        registerId: part.walletId,
+        type: CashMovementType.REFUND,
+        amount: part.amount,
+        reference: opts.returnId,
+        description: `Refund ${opts.returnNumber}`,
+        createdById: opts.cashierId,
+        authorizedById: opts.authorizedById ?? null,
+      },
+    });
+    first = first ?? movement;
+  }
+  return first;
+}
+
+/**
+ * Splits a cash refund over the wallets of one counter drawer: the till cashier's wallet (first in the list)
+ * pays as much as it holds, then the other wallets in order. Never takes a wallet below zero; null when the
+ * drawer as a whole does not hold enough.
+ */
+export function allocateRefundAcrossWallets(
+  amount: number,
+  wallets: ReadonlyArray<{ id: string; available: number }>,
+): { walletId: string; amount: number }[] | null {
+  let left = Math.round(amount * 100);
+  const plan: { walletId: string; amount: number }[] = [];
+  for (const w of wallets) {
+    if (left <= 0) break;
+    const take = Math.min(left, Math.max(0, Math.floor(w.available * 100 + 0.1)));
+    if (take > 0) {
+      plan.push({ walletId: w.id, amount: take / 100 });
+      left -= take;
+    }
+  }
+  return left > 0 ? null : plan;
 }
 
 export function denominationTotal(counts: Record<string, number>): number {

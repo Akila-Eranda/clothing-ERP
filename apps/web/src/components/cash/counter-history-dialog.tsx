@@ -24,6 +24,9 @@ type History = {
 const dt = (s?: string | null) => (s ? new Date(s).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "—");
 
 /** Cashier shift, balance and handover history of one POS counter. */
+/** Drawer figure; the API sends null (not 0) while a blind cash count hides it. */
+const fig = (v: number | null | undefined) => (v == null ? "Hidden" : formatNumber(v));
+
 export function CounterHistoryDialog({ counterId, onClose }: { counterId: string | null; onClose: () => void }) {
   const [data, setData] = React.useState<History | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -70,9 +73,9 @@ export function CounterHistoryDialog({ counterId, onClose }: { counterId: string
                         <tr key={h.id} className="border-t">
                           <td className="px-2 py-1.5 whitespace-nowrap">{dt(h.createdAt)}</td>
                           <td className="px-2 py-1.5">{h.fromCashierName ?? "—"} → {h.toCashierName ?? "—"}</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(h.expectedCash)}</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(h.countedCash)}{h.counted ? "" : " (not counted)"}</td>
-                          <td className={`px-2 py-1.5 text-right tabular-nums ${h.variance < 0 ? "text-destructive-text" : h.variance > 0 ? "text-success-text" : ""}`}>{formatNumber(h.variance)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{fig(h.expectedCash)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{fig(h.countedCash)}{h.counted ? "" : " (not counted)"}</td>
+                          <td className={`px-2 py-1.5 text-right tabular-nums ${h.variance < 0 ? "text-destructive-text" : h.variance > 0 ? "text-success-text" : ""}`}>{fig(h.variance)}</td>
                           <td className="px-2 py-1.5">{h.performedByName ?? "—"}{h.authorizedByName ? ` / ${h.authorizedByName}` : ""}</td>
                         </tr>
                       ))}
@@ -99,9 +102,9 @@ export function CounterHistoryDialog({ counterId, onClose }: { counterId: string
                         <td className="px-2 py-1.5">{s.cashierName}</td>
                         <td className="px-2 py-1.5 whitespace-nowrap">{dt(s.openingTime)} – {s.closingTime ? dt(s.closingTime) : "open"}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(s.openingCash)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(s.breakdown.cashSales)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(s.breakdown.cashRefunds + s.breakdown.withdrawals + s.breakdown.expenses + s.breakdown.transfersOut)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(s.expectedCash)}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{fig(s.breakdown.cashSales)}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{s.breakdown.cashRefunds == null ? "Hidden" : formatNumber(s.breakdown.cashRefunds + s.breakdown.withdrawals + s.breakdown.expenses + s.breakdown.transfersOut)}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{fig(s.expectedCash)}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{s.actualCash === null ? "—" : formatNumber(s.actualCash)}</td>
                         <td className="px-2 py-1.5">{s.clearedAt ? "Cleared" : s.status === "OPEN" ? "Open" : s.status === "PENDING_APPROVAL" ? "Pending approval" : "Closed"}</td>
                       </tr>
