@@ -273,3 +273,10 @@
   .pos-shell.pos-scan-first .pos-cart-grand-total { font-size: 1.6rem; }
   .pos-shell.pos-scan-first .pos-cart-pay button { height: 48px; }
 }
+
+/* Sidebar screens shown in the POS popup frame: the frame's header already names the screen and closes it,
+   so each screen's own title and "← Back" button are hidden there (they still show if a screen is used full-size). */
+.pos-nav-popup .pos-dup-title,
+.pos-nav-popup .pos-dup-back {
+  display: none !important;
+}

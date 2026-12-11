@@ -67,6 +67,7 @@ import { PosQuickProductPanel } from "@/components/pos/pos-quick-product-panel";
 import { PosDemoProductPanel } from "@/components/pos/pos-demo-product-panel";
 import { PosReloadPanel } from "@/components/pos/pos-reload-panel";
 import { PosQuickExpensePanel } from "@/components/pos/pos-quick-expense-panel";
+import { PosNavPopup } from "@/components/pos/pos-nav-popup";
 import { PosPromotionsPanel } from "@/components/pos/pos-promotions-panel";
 import { PosSalesReportPanel } from "@/components/pos/pos-sales-report-panel";
 import {
@@ -385,6 +386,8 @@ const BASE_NAV_ITEMS = [
   { id:"reports", label:"Reports", icon: BarChart2 },
   { id:"settings", label:"Settings", icon: Settings },
 ];
+/** Sidebar screens that open in a popup over the billing screen (the rest already have their own popups). */
+const POS_POPUP_NAVS = new Set(["customers", "orders", "vouchers", "quick-grn", "returns", "warranty", "discounts", "reports", "settings"]);
 const RETAIL_FEATURE_BAR_SKIP = new Set(["demo-product", "reload", "hold-bills", "wallet-deposit"]);
 const STATUS_STYLE: Record<string,{bg:string;color:string}> = { COMPLETED:{bg:"#0f2a22",color:"var(--pos-success)"}, PENDING:{bg:"var(--pos-warn-bg)",color:"var(--pos-warn-soft)"}, CANCELLED:{bg:"#3f1515",color:"#f87171"}, REFUNDED:{bg:"#2e1a4a",color:"#c4b5fd"} };
 const TIER_COLOR: Record<string,string> = { bronze:"#78716c", silver:"#94a3b8", gold:"#22d3ee", platinum:"#8b5cf6", diamond:"#c084fc" };
@@ -591,6 +594,7 @@ export function POSOverlay({ posOnly = false }: POSOverlayProps) {
   const [showTransferFunds, setShowTransferFunds] = React.useState(false);
   const [showCashIn, setShowCashIn] = React.useState(false);
   const [showPriceCheck, setShowPriceCheck] = React.useState(false);
+  const [showQuickExpense, setShowQuickExpense] = React.useState(false);
   const [showWalletDeposit, setShowWalletDeposit] = React.useState(false);
   const [pinLocked, setPinLocked] = React.useState(false);
   const [pinEntry, setPinEntry] = React.useState("");
@@ -3159,6 +3163,8 @@ ${rows}
     showReload,
     showQuickProduct,
     showDemoProduct,
+    popupOpen: showQuickExpense || showPriceCheck,
+    closePopup: () => { setShowQuickExpense(false); setShowPriceCheck(false); },
     showDayEnd,
     qtyPopupOpen: !!addPopup,
     selectedProductName: selectedProductName ?? addPopup?.productName ?? null,
@@ -3265,7 +3271,7 @@ ${rows}
     openQuickProductPopup,
     openDemoProductPopup,
   }), [
-    posOpen, pinLocked, thankYouSale, checkoutOpen, showShortcuts, showHeldBills, showReload, showQuickProduct, showDemoProduct, showDayEnd, showCashClose, showTransferFunds,
+    posOpen, pinLocked, thankYouSale, checkoutOpen, showShortcuts, showHeldBills, showReload, showQuickProduct, showDemoProduct, showQuickExpense, showPriceCheck, showDayEnd, showCashClose, showTransferFunds,
     addPopup, selectedProductName, activeNav, activePayment, items.length, selectedCartIdx,
     focusedProductIdx, focusedHeldIdx, focusedCustomerIdx, productCards, serverHeldBills,
     navItems, categories, activeCategory, customers, inlineCustomers, showNewCust, cartShowNewCust, cartCustomerOpen,
@@ -3277,6 +3283,13 @@ ${rows}
     openCartCustomerDropdown, openCashClose, closeCashClose, closeTransferFunds, setExactCashTender, focusCheckoutGiftOrCheque,
     openReloadPopup, openQuickProductPopup, openDemoProductPopup, openRegisterCustomer, closeRegisterCustomer, payState.allowPartial, payState.splitMode,
   ]);
+
+  // The "E" shortcut and the feature bar still set activeNav="expenses": open the popup and stay on the products screen.
+  React.useEffect(() => {
+    if (activeNav !== "expenses") return;
+    setShowQuickExpense(true);
+    setActiveNav("products");
+  }, [activeNav]);
 
   const handlePosNav = React.useCallback(
     (id: string) => {
@@ -3295,6 +3308,10 @@ ${rows}
       }
       if (id === "reload") {
         openReloadPopup();
+        return;
+      }
+      if (id === "expenses") {
+        setShowQuickExpense(true);
         return;
       }
       if (id === "quick-product") {
@@ -3352,10 +3369,10 @@ ${rows}
   }, [activeNav, customer?.id, loadCustomerInsight]);
 
   //  Center content per nav 
-  const renderCenter = () => {
+  const renderCenter = (nav: string = activeNav) => {
     const lightUi = resolvePosUiMode(receiptSettings.receiptTheme) === "light";
     // PRODUCTS — scan-first (supermarket): the bill table replaces the product grid
-    if (activeNav === "products" && posLayoutUi.scanFirst) return (
+    if (nav === "products" && posLayoutUi.scanFirst) return (
       <PosScanBillPanel
         items={items}
         search={search}
@@ -3391,7 +3408,7 @@ ${rows}
         onEditQtyEnd={() => setEditingCartQtyIdx(null)}
       />
     );
-    if (activeNav === "products") return (
+    if (nav === "products") return (
       <PosProductsPanel
         posLayout={posLayout}
         lightUi={lightUi}
@@ -3428,17 +3445,10 @@ ${rows}
     // QUICK PRODUCT + DEMO PRODUCT open as popups (see modals below)
 
     // QUICK EXPENSE
-    if (activeNav === "expenses") {
-      return (
-        <PosQuickExpensePanel
-          onBack={() => setActiveNav("products")}
-          onSaved={() => void loadTodayStats()}
-        />
-      );
-    }
+    // (opens as a popup — see the modals below)
 
     // QUICK GRN
-    if (activeNav === "quick-grn") {
+    if (nav === "quick-grn") {
       return (
         <PosQuickGrnPanel
           onBack={() => {
@@ -3454,7 +3464,7 @@ ${rows}
     }
 
     // CUSTOMERS
-    if (activeNav === "customers") {
+    if (nav === "customers") {
       const insightCustomer = previewCustomerId
         ? inlineCustomers.find((c) => c.id === previewCustomerId) ?? (customer?.id === previewCustomerId ? customer : null)
         : customer ?? null;
@@ -3809,7 +3819,7 @@ ${rows}
     }
 
     // HOLD BILLS
-    if (activeNav === "hold-bills") return (
+    if (nav === "hold-bills") return (
       <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
         <div className="flex items-center justify-between shrink-0"><h2 className="text-white font-bold text-base">Held Bills <span className="text-sm font-normal" style={{color:"var(--pos-muted)"}}>({serverHeldBills.length})</span></h2><div className="flex gap-2"><button onClick={loadHeldBills} className="flex items-center gap-1.5 px-3 h-8 rounded-xl text-xs font-semibold border transition-all hover:bg-white/10" style={{borderColor:"var(--pos-border)",color:"var(--pos-muted)"}}><RefreshCw className={cn("h-3.5 w-3.5",holdsLoading&&"animate-spin")}/>Refresh</button><button onClick={()=>{if(items.length>0){handleHoldBill();}else toast.info("Cart is empty");}} className="flex items-center gap-1.5 px-3 h-8 rounded-xl text-xs font-semibold text-white" style={{background:"var(--pos-accent)"}}><PauseCircle className="h-3.5 w-3.5"/>Hold Current Bill</button></div></div>
         {holdsLoading?(<LoadingCenter className="flex-1 py-0" size={88} />):serverHeldBills.length===0?(<div className="flex flex-col items-center justify-center flex-1" style={{color:"var(--pos-muted-2)"}}><PauseCircle className="h-16 w-16 mb-3 opacity-20"/><p className="text-sm font-medium">No bills on hold</p><p className="text-xs mt-1">Hold the current cart with F3 — stock is reserved on the server</p></div>):(
@@ -3833,10 +3843,10 @@ ${rows}
     );
 
     // ORDERS — today's sales + reprint
-    if (activeNav === "orders") return (
+    if (nav === "orders") return (
       <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
         <div className="flex items-center justify-between shrink-0">
-          <h2 className="text-white font-bold text-base">
+          <h2 className="pos-dup-title text-white font-bold text-base">
             {viewAllSales ? "Current Sales (Today)" : "My Sales (Today)"}
           </h2>
           <button onClick={loadOrders} className="flex items-center gap-1.5 px-3 h-8 rounded-xl text-xs font-semibold border transition-all hover:bg-white/10" style={{borderColor:"var(--pos-border)",color:"var(--pos-muted)"}}>
@@ -3882,7 +3892,7 @@ ${rows}
     );
 
     // GIFT VOUCHERS
-    if (activeNav === "vouchers") {
+    if (nav === "vouchers") {
       const issueVoucher = async () => {
         const amt = parseFloat(voucherIssueAmt);
         if (!amt || amt <= 0) { toast.error("Enter voucher amount"); return; }
@@ -3903,7 +3913,7 @@ ${rows}
       };
       return (
         <div className="flex flex-col h-full overflow-hidden p-4 gap-4">
-          <h2 className="text-white font-bold text-base">Gift Vouchers</h2>
+          <h2 className="pos-dup-title text-white font-bold text-base">Gift Vouchers</h2>
           <div className="rounded-xl border p-4 space-y-3" style={{background:"var(--pos-card)",borderColor:"var(--pos-border)"}}>
             <p className="text-xs" style={{color:"var(--pos-muted)"}}>Issue a new gift voucher (redeem at checkout via Voucher payment)</p>
             <div className="grid grid-cols-2 gap-2">
@@ -3938,7 +3948,7 @@ ${rows}
     }
 
     // WARRANTY (Spare Parts)
-    if (activeNav === "warranty") {
+    if (nav === "warranty") {
       return (
         <PosWarrantyPanel
           initialSaleId={warrantySaleId}
@@ -3948,7 +3958,7 @@ ${rows}
     }
 
     // RETURNS FLOW
-    if (activeNav === "returns") {
+    if (nav === "returns") {
       const REASONS = returnReasons;
       const selectedItems = mapEntries(returnItems).filter(([, s]) => s.qty > 0);
       const refundTotal = selectedItems.reduce((a, [, s]) => a + s.unitPrice * s.qty, 0);
@@ -4338,7 +4348,7 @@ ${rows}
     }
 
     // SETTINGS PANEL
-    if (activeNav === "settings") {
+    if (nav === "settings") {
       const pinIsSet = hasServerPin;
       const applyPosTax = (raw: number) => {
         const v = Math.min(100, Math.max(0, raw));
@@ -4348,7 +4358,7 @@ ${rows}
       };
       return (
         <div className="h-full min-h-0 overflow-y-auto p-6 space-y-5">
-          <h2 className="text-white font-bold text-xl">POS Settings</h2>
+          <h2 className="pos-dup-title text-white font-bold text-xl">POS Settings</h2>
           <div className="rounded-2xl border p-5 space-y-2" style={{background:"var(--pos-card)",borderColor:"var(--pos-border)"}}>
             <h3 className="text-white font-bold text-base mb-1">POS screen layout</h3>
             <p className="text-[11px]" style={{color:"var(--pos-muted)"}}>
@@ -4782,7 +4792,7 @@ ${rows}
     }
 
     // DISCOUNTS & PROMOTIONS
-    if (activeNav === "discounts") {
+    if (nav === "discounts") {
       return (
         <PosPromotionsPanel
           cartSubtotal={subtotal()}
@@ -4798,7 +4808,7 @@ ${rows}
     }
 
     // SALES REPORT
-    if (activeNav === "reports") {
+    if (nav === "reports") {
       return (
         <PosSalesReportPanel
           viewAll={viewAllSales}
@@ -4901,6 +4911,29 @@ ${rows}
         )}
 
         {showPriceCheck && <PosPriceCheckModal onClose={() => setShowPriceCheck(false)} />}
+        {POS_POPUP_NAVS.has(activeNav) && (() => {
+          const nav = navItems.find((n) => n.id === activeNav);
+          const title =
+            activeNav === "orders" ? (viewAllSales ? "Today's sales" : "My sales today")
+            : activeNav === "reports" ? (viewAllSales ? "Sales report" : "My sales report")
+            : activeNav === "quick-grn" ? "Quick GRN"
+            : activeNav === "discounts" ? "Discounts & promotions"
+            : activeNav === "vouchers" ? "Gift vouchers"
+            : activeNav === "warranty" ? "Warranty claim"
+            : activeNav === "settings" ? "POS settings"
+            : nav?.label ?? "POS";
+          return (
+            <PosNavPopup title={title} icon={nav?.icon} onClose={() => setActiveNav("products")}>
+              {renderCenter(activeNav)}
+            </PosNavPopup>
+          );
+        })()}
+        {showQuickExpense && (
+          <PosQuickExpensePanel
+            onBack={() => setShowQuickExpense(false)}
+            onSaved={() => void loadTodayStats()}
+          />
+        )}
 
         {showCashIn && (
           <PosCashInModal
@@ -5244,7 +5277,7 @@ ${rows}
           )}
 
           {/* CENTER  dynamic content */}
-          <PosLayoutCenterPanel>{renderCenter()}</PosLayoutCenterPanel>
+          <PosLayoutCenterPanel>{renderCenter(POS_POPUP_NAVS.has(activeNav) ? "products" : activeNav)}</PosLayoutCenterPanel>
 
           {/* CART PANEL */}
           <PosCartPanel

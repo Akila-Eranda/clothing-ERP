@@ -56,6 +56,9 @@ export interface PosKeyboardContext {
   showReload: boolean;
   showQuickProduct: boolean;
   showDemoProduct: boolean;
+  /** A self-contained popup (quick expense, price check) is open: only Esc is handled, to close it. */
+  popupOpen?: boolean;
+  closePopup?: () => void;
   showDayEnd: boolean;
   qtyPopupOpen: boolean;
   selectedProductName: string | null;
@@ -174,6 +177,33 @@ function isInputFocused(target?: EventTarget | null) {
   return !!el.closest?.("input, textarea, select, [contenteditable='true']");
 }
 
+/** Letters that switch to another sidebar screen (see the letter shortcuts below). */
+const POPUP_NAV_LETTERS = new Set(["p", "r", "h", "u", "o", "v", "b", "e", "w", "m", "t", "g", "q", "y", "l"]);
+
+/** Keys the POS still handles while a sidebar screen is shown as a popup over the bill. */
+export function isPosPopupKeyAllowed(
+  ctx: { activeNav: string; focusedCustomerIdx: number },
+  e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean },
+  inInput: boolean,
+): boolean {
+  const k = e.key;
+  const lower = k.toLowerCase();
+  const mod = e.ctrlKey || e.metaKey;
+  if (k === "F1" || k === "F2" || k === "F8" || k === "F10" || k === "F12") return true;
+  if (mod && (lower === "b" || lower === "f")) return true;
+  if (mod && e.shiftKey && lower === "s") return true; // cash close
+  if (e.altKey && /^[1-9]$/.test(k)) return true;
+  if (e.altKey && POPUP_NAV_LETTERS.has(lower)) return true;
+  if (inInput) return false;
+  if (k === "/") return true;
+  if (!mod && POPUP_NAV_LETTERS.has(lower)) return true;
+  if (ctx.activeNav === "customers") {
+    if (k === "ArrowUp" || k === "ArrowDown" || lower === "n") return true;
+    if (k === "Enter") return ctx.focusedCustomerIdx >= 0;
+  }
+  return false;
+}
+
 function anyModalOpen(ctx: PosKeyboardContext) {
   return (
     ctx.saleCompleteOpen
@@ -183,6 +213,7 @@ function anyModalOpen(ctx: PosKeyboardContext) {
     || ctx.showReload
     || ctx.showQuickProduct
     || ctx.showDemoProduct
+    || !!ctx.popupOpen
     || ctx.showShortcuts
     || ctx.showDayEnd
     || ctx.showCashClose
@@ -348,6 +379,14 @@ export function usePosKeyboard(ctx: PosKeyboardContext) {
         return;
       }
 
+      if (ctx.popupOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          ctx.closePopup?.();
+        }
+        return;
+      }
+
       // Quantity popup owns its own capture-phase handlers
       if (ctx.qtyPopupOpen) {
         return;
@@ -363,7 +402,9 @@ export function usePosKeyboard(ctx: PosKeyboardContext) {
         || ctx.showQuickProduct
         || ctx.showDemoProduct
         || ctx.activeNav === "customers"
-        || ctx.showNewCust;
+        || ctx.showNewCust
+        // A field in a sidebar popup (return invoice no., GRN, voucher code…) gets the scan itself.
+        || (ctx.activeNav !== "products" && inInput);
       if (!blockBarcode && e.key.length === 1 && delta < 60 && !e.ctrlKey && !e.altKey && !e.metaKey) {
         ctx.barcodeBuffer.current += e.key;
         clearTimeout(ctx.barcodeTimer.current);
@@ -386,7 +427,13 @@ export function usePosKeyboard(ctx: PosKeyboardContext) {
         const code = ctx.barcodeBuffer.current.trim();
         ctx.barcodeBuffer.current = "";
         clearTimeout(ctx.barcodeTimer.current);
-        if (code) { void ctx.scanAndAddProduct(code); e.preventDefault(); return; }
+        if (code) {
+          e.preventDefault();
+          // Scanned while a sidebar popup covers the bill: close it so the cashier sees the item land on the bill.
+          if (ctx.activeNav !== "products") ctx.setActiveNav("products");
+          void ctx.scanAndAddProduct(code);
+          return;
+        }
       }
 
       if (e.key === "F1" || (e.key === "?" && !inInput)) {
@@ -412,6 +459,8 @@ export function usePosKeyboard(ctx: PosKeyboardContext) {
         if (ctx.showNewCust) { ctx.setShowNewCust(false); return; }
         if (ctx.showQuickProduct) { ctx.setShowQuickProduct(false); return; }
         if (ctx.showDemoProduct) { ctx.setShowDemoProduct(false); return; }
+        // A sidebar screen (customers, reports…) is open as a popup: Esc closes it, never the POS.
+        if (ctx.activeNav !== "products") { ctx.setActiveNav("products"); return; }
         if (ctx.selectedProductName) { ctx.setSelectedProductName(null); return; }
         // Text in the scan box: Esc clears it (never closes the POS mid-entry).
         if (ctx.searchRef.current && ctx.searchRef.current.value) {
@@ -429,6 +478,12 @@ export function usePosKeyboard(ctx: PosKeyboardContext) {
         ctx.closePos();
         return;
       }
+
+      // A sidebar screen is open in its popup over the bill. The cart, discount box and checkout are covered,
+      // so keys that act on them do nothing here; screen switching, lock, the screen's own keys and typing still work.
+      // Characters arriving scanner-fast are part of a barcode, never letter shortcuts.
+      if (ctx.activeNav !== "products" && !anyModalOpen(ctx)
+        && ((delta < 60 && e.key.length === 1) || !isPosPopupKeyAllowed(ctx, e, inInput))) return;
 
       // ── Function keys always work (even while barcode search is focused) ──
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {

@@ -504,10 +504,10 @@ export function PosQuickGrnPanel({
     <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
       <div className="flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
-          <div className="h-8 w-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: "rgba(var(--pos-accent-rgb),0.15)" }}>
+          <div className="pos-dup-title h-8 w-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: "rgba(var(--pos-accent-rgb),0.15)" }}>
             <PackageCheck className="h-4 w-4" style={{ color: "var(--pos-accent)" }} />
           </div>
-          <h2 className="text-white font-bold text-base">Quick GRN (Cashier)</h2>
+          <h2 className="pos-dup-title text-white font-bold text-base">Quick GRN (Cashier)</h2>
           <span className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: "var(--pos-warn-bg)", color: "var(--pos-warn-soft)" }}>
             Exception
           </span>
@@ -517,7 +517,7 @@ export function PosQuickGrnPanel({
         </div>
         <button
           onClick={onBack}
-          className="text-xs font-semibold px-3 h-8 rounded-lg transition-colors hover:bg-white/10"
+          className="pos-dup-back text-xs font-semibold px-3 h-8 rounded-lg transition-colors hover:bg-white/10"
           style={{ color: "var(--pos-muted)" }}
         >
           ← Back

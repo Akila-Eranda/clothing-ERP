@@ -148,8 +148,8 @@ export function PosSalesReportPanel({
     <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
       <div className="flex items-center justify-between shrink-0 flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <BarChart2 className="h-4 w-4" style={{ color: "var(--pos-accent)" }} />
-          <h2 className="text-white font-bold text-base">
+          <BarChart2 className="pos-dup-title h-4 w-4" style={{ color: "var(--pos-accent)" }} />
+          <h2 className="pos-dup-title text-white font-bold text-base">
             {viewAll ? "Sales Report" : "My Sales Report"}
           </h2>
           <Badge className="text-[10px]" style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-violet-soft)" }}>
@@ -181,7 +181,7 @@ export function PosSalesReportPanel({
           </Button>
           <button
             onClick={onBack}
-            className="text-xs font-semibold px-3 h-8 rounded-lg"
+            className="pos-dup-back text-xs font-semibold px-3 h-8 rounded-lg"
             style={{ color: "var(--pos-muted)" }}
           >
             ← Back

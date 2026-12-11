@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Banknote, Loader2, RefreshCw, TrendingDown, Truck } from "lucide-react";
+import { Banknote, Loader2, RefreshCw, TrendingDown, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { withManagerApproval, ManagerApprovalCancelled } from "@/lib/cash-approval";
@@ -13,7 +13,7 @@ import { PosSupplierCombobox } from "@/components/pos/pos-supplier-combobox";
 import { parseApiList } from "@/lib/parse-api-list";
 
 const INPUT_CLS =
-  "w-full h-10 rounded-xl px-3 text-sm outline-none focus:border-[var(--pos-accent)] transition-colors";
+  "w-full h-11 rounded-lg px-3 text-sm outline-none focus:border-[var(--pos-accent)] transition-colors";
 const INPUT_STYLE = {
   background: "var(--pos-input, var(--pos-input))",
   border: "1px solid var(--pos-border, var(--pos-border))",
@@ -304,410 +304,372 @@ export function PosQuickExpensePanel({
     }
   };
 
+  const amt = parseFloat(amount);
+  const isExpense = mode === "expense";
+  const fromDrawer = method === "CASH";
+  const submit = () => void (isExpense ? submitExpense() : submitSupplierPayment());
+  const label = "text-xs font-semibold";
+  const labelStyle = { color: "var(--pos-muted)" } as const;
+  const segBtn = (on: boolean) => ({
+    background: on ? "var(--pos-text)" : "transparent",
+    color: on ? "var(--pos-panel)" : "var(--pos-text-soft)",
+    border: `1px solid ${on ? "var(--pos-text)" : "var(--pos-border)"}`,
+  });
+
   return (
-    <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
-      {/* Header */}
-      <div className="flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="h-8 w-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: "var(--pos-warn-bg)" }}>
-            <TrendingDown className="h-4 w-4" style={{ color: "var(--pos-warn)" }} />
+    <div
+      className="fixed inset-0 z-[200] flex items-center justify-center p-4"
+      style={{ background: "var(--pos-overlay)" }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onBack(); }}
+    >
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pos-qe-title"
+        data-pos-own-keys="true"
+        tabIndex={-1}
+        onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}
+        onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); onBack(); } }}
+        className="w-full max-w-[920px] max-h-[90vh] flex flex-col rounded-xl border overflow-hidden outline-none"
+        style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 shrink-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-lg flex items-center justify-center shrink-0" style={{ background: "var(--pos-warn-bg)" }}>
+              {isExpense ? <TrendingDown className="h-5 w-5" style={{ color: "var(--pos-warn)" }} /> : <Truck className="h-5 w-5" style={{ color: "var(--pos-accent)" }} />}
+            </div>
+            <div className="min-w-0">
+              <h2 id="pos-qe-title" className="text-lg font-bold leading-tight" style={{ color: "var(--pos-text)" }}>
+                {isExpense ? "Quick expense" : "Supplier payment"}
+              </h2>
+              <p className="text-sm" style={{ color: "var(--pos-muted)" }}>
+                {isExpense
+                  ? "Pay a shop expense from the counter: petty cash, transport, bags."
+                  : "Pay a supplier from the counter, applied to their oldest open bills first."}
+                {" "}<span className="font-medium">{profile.label}</span>
+              </p>
+            </div>
           </div>
-          <h2 className="text-white font-bold text-base">Quick Expense</h2>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: "var(--pos-warn-bg)", color: "var(--pos-warn-soft)" }}>
-            {profile.label}
-          </span>
-        </div>
-        <button
-          onClick={onBack}
-          className="text-xs font-semibold px-3 h-8 rounded-lg transition-colors hover:bg-white/10"
-          style={{ color: "var(--pos-muted)" }}
-        >
-          ← Back
-        </button>
-      </div>
-
-      {/* Mode tabs */}
-      <div className="flex gap-1.5 shrink-0 p-1 rounded-xl" style={{ background: "var(--pos-panel)", border: "1px solid var(--pos-border)" }}>
-        {([
-          { id: "expense" as const, label: "Shop Expense", icon: TrendingDown },
-          { id: "supplier" as const, label: "Supplier Payment", icon: Truck },
-        ]).map((tab) => {
-          const active = mode === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setMode(tab.id)}
-              className="flex-1 flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-bold transition-all"
-              style={{
-                background: active ? "rgba(var(--pos-accent-rgb),0.15)" : "transparent",
-                color: active ? "var(--pos-accent)" : "var(--pos-muted)",
-                border: active ? "1px solid rgba(var(--pos-accent-rgb),0.4)" : "1px solid transparent",
-              }}
-            >
-              <tab.icon className="h-3.5 w-3.5" style={{ color: active ? "var(--pos-accent)" : "var(--pos-muted)" }} />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-3 flex-1 min-h-0">
-        {/* Form */}
-        <div
-          className="rounded-xl border p-4 space-y-3 overflow-y-auto min-h-0"
-          style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}
-        >
-          <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
-            {mode === "expense"
-              ? "Record shop expenses from the counter (petty cash, transport, etc.)."
-              : "Pay supplier outstanding from the counter — applied FIFO across open bills."}
-          </p>
-
-          {mode === "supplier" && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Supplier *</label>
-                <PosRegisterSupplier
-                  disabled={busy}
-                  onRegistered={(s) => {
-                    setSuppliers((prev) =>
-                      prev.some((x) => x.id === s.id)
-                        ? prev
-                        : [{ ...s, balance: s.balance ?? 0, code: s.code ?? undefined }, ...prev],
-                    );
-                    setSupplierId(s.id);
-                  }}
-                />
-              </div>
-              <div className="flex gap-2">
-                <PosSupplierCombobox
-                  suppliers={suppliers}
-                  totalSuppliers={supplierTotal}
-                  value={supplierId}
-                  loading={supplierLoading}
-                  disabled={busy}
-                  onSelect={(s) => {
-                    setSuppliers((prev) =>
-                      prev.some((x) => x.id === s.id) ? prev : [...prev, s],
-                    );
-                    setSupplierId(s.id);
-                    if ((s.balance ?? 0) > 0 && !amount) {
-                      setAmount(String(s.balance));
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => void loadSuppliers()}
-                  disabled={supplierLoading || busy}
-                  className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 transition-all hover:bg-white/10 disabled:opacity-50"
-                  style={{ border: "1px solid var(--pos-border)", color: "var(--pos-muted)" }}
-                >
-                  <RefreshCw className={`h-4 w-4 ${supplierLoading ? "animate-spin" : ""}`} />
-                </button>
-              </div>
-              {selectedSupplier && (
-                <>
-                <div
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl"
-                  style={{ background: "rgba(var(--pos-accent-rgb),0.1)", border: "1px solid rgba(var(--pos-accent-rgb),0.3)" }}
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-white truncate">{selectedSupplier.name}</p>
-                    <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
-                      {selectedSupplier.code ?? "—"}
-                      {selectedSupplier.phone ? ` · ${selectedSupplier.phone}` : ""}
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-[10px] font-semibold uppercase" style={{ color: "var(--pos-muted)" }}>Outstanding</p>
-                    <p className="text-sm font-bold tabular-nums" style={{ color: (selectedSupplier.balance ?? 0) > 0 ? "var(--pos-warn-soft)" : "var(--pos-success)" }}>
-                      LKR {formatNumber(selectedSupplier.balance ?? 0)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl" style={{ background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.3)" }}>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase" style={{ color: "var(--pos-muted)" }}>Supplier wallet</p>
-                    <p className="text-sm font-bold tabular-nums" style={{ color: "var(--pos-success)" }}>LKR {formatNumber(supplierWallet)}</p>
-                  </div>
-                  {supplierWallet > 0.009 && supplierOutstanding > 0.009 && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        try {
-                          const applyAmount = Math.min(supplierWallet, supplierOutstanding);
-                          const result = await api.post<{ applied: number; advanceBalance: number }>(`/suppliers/${supplierId}/ap/advance/apply`, { amount: applyAmount });
-                          setSupplierAdvance(result.data.advanceBalance);
-                          await loadSuppliers();
-                          toast.success(`Supplier wallet applied: LKR ${formatNumber(result.data.applied)}`);
-                        } catch (e: unknown) {
-                          toast.error((e as Error).message ?? "Could not apply supplier wallet");
-                        }
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold text-white disabled:opacity-50"
-                      style={{ background: "var(--pos-success)" }}
-                    >
-                      Apply wallet
-                    </button>
-                  )}
-                </div>
-                {(supplierOutstanding <= 0.009 || parseFloat(amount) > supplierOutstanding + 0.01) && (
-                  <label className="flex items-center gap-2 text-xs" style={{ color: "var(--pos-text-soft)" }}>
-                    <input type="checkbox" checked={keepSupplierAdvance} onChange={(e) => setKeepSupplierAdvance(e.target.checked)} />
-                    Keep excess in supplier wallet
-                  </label>
-                )}
-                </>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Amount (LKR) *</label>
-              <input
-                type="number"
-                min={0.01}
-                step="0.01"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className={INPUT_CLS}
-                style={INPUT_STYLE}
-                autoFocus
-              />
-            </div>
-            {mode === "expense" ? (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Date *</label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className={INPUT_CLS}
-                  style={INPUT_STYLE}
-                />
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Paid by</label>
-                <select
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value)}
-                  className={INPUT_CLS}
-                  style={INPUT_STYLE}
-                >
-                  {PAY_METHODS.map((m) => (
-                    <option key={m.value} value={m.value}>{m.label}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          {mode === "expense" && (
-            <>
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Description *</label>
-                <input
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g. Transport / Packing bags"
-                  className={INPUT_CLS}
-                  style={INPUT_STYLE}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Category</label>
-                  <select
-                    value={categoryId}
-                    onChange={(e) => setCategoryId(e.target.value)}
-                    className={INPUT_CLS}
-                    style={INPUT_STYLE}
-                  >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Paid by</label>
-                  <select
-                    value={method}
-                    onChange={(e) => setMethod(e.target.value)}
-                    className={INPUT_CLS}
-                    style={INPUT_STYLE}
-                  >
-                    {PAY_METHODS.map((m) => (
-                      <option key={m.value} value={m.value}>{m.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </>
-          )}
-
-          {mode === "supplier" && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Notes</label>
-              <input
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Optional note for this payment"
-                className={INPUT_CLS}
-                style={INPUT_STYLE}
-              />
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>
-              {method === "CHEQUE" ? "Cheque number *" : "Reference"}
-            </label>
-            <input
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              placeholder={method === "CHEQUE" ? "Cheque number" : "Optional receipt / cheque no."}
-              className={INPUT_CLS}
-              style={INPUT_STYLE}
-            />
-          </div>
-
-          {method === "CHEQUE" && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>Cheque Date *</label>
-              <input
-                type="date"
-                value={chequeDue}
-                min="2000-01-01"
-                max="2099-12-31"
-                onChange={(e) => setChequeDue(e.target.value)}
-                className={INPUT_CLS}
-                style={INPUT_STYLE}
-              />
-            </div>
-          )}
-
-          {(method === "CHEQUE" || (mode === "supplier" && method === "BANK_TRANSFER")) && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold" style={{ color: "var(--pos-muted)" }}>
-                Our bank account *
-              </label>
-              <select
-                value={bankAccountId}
-                onChange={(e) => setBankAccountId(e.target.value)}
-                disabled={busy}
-                className={INPUT_CLS}
-                style={INPUT_STYLE}
-              >
-                <option value="">
-                  {selectableBanks.length === 0 ? "No bank accounts — add in Accounting → Banks" : "Select bank account…"}
-                </option>
-                {selectableBanks.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.code} · {b.name}
-                    {b.bankName ? ` (${b.bankName})` : ""}
-                    {typeof b.currentBalance === "number" ? ` — LKR ${formatNumber(b.currentBalance)}` : ""}
-                  </option>
-                ))}
-              </select>
-              {selectedBank && (
-                <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
-                  Pays from {selectedBank.bankName || selectedBank.name}
-                </p>
-              )}
-            </div>
-          )}
-
           <button
             type="button"
-            onClick={() => void (mode === "expense" ? submitExpense() : submitSupplierPayment())}
+            onClick={onBack}
             disabled={busy}
-            className="w-full h-12 gap-2 rounded-xl flex items-center justify-center text-sm font-bold transition-all hover:opacity-90 disabled:opacity-40"
-            style={{
-              background: mode === "expense"
-                ? "linear-gradient(135deg,var(--pos-warn),var(--pos-warn-soft))"
-                : "var(--pos-accent-grad)",
-              color: "#fff",
-            }}
+            className="h-9 w-9 rounded-lg flex items-center justify-center shrink-0 hover:bg-white/10 disabled:opacity-40"
+            aria-label="Close (Esc)"
+            title="Close (Esc)"
           >
-            {busy ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : mode === "expense" ? (
-              <TrendingDown className="h-4 w-4" />
-            ) : (
-              <Banknote className="h-4 w-4" />
-            )}
-            {mode === "expense" ? "Record Expense" : "Pay Supplier"}
+            <X className="h-5 w-5" style={{ color: "var(--pos-muted)" }} />
           </button>
         </div>
 
-        {/* Recent list */}
-        <div
-          className="rounded-xl border p-4 overflow-y-auto min-h-0 flex flex-col"
-          style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}
-        >
-          <p className="text-xs font-bold uppercase tracking-wide mb-3 shrink-0" style={{ color: "var(--pos-muted)" }}>
-            {mode === "expense" ? "Recent expenses" : "Recent supplier payments"}
-          </p>
+        {/* Mode */}
+        <div className="px-6 pb-4 shrink-0">
+          <div role="tablist" aria-label="What are you paying?" className="grid grid-cols-2 gap-1 p-1 rounded-lg" style={{ background: "var(--pos-input)" }}>
+            {([
+              { id: "expense" as const, label: "Shop expense", icon: TrendingDown },
+              { id: "supplier" as const, label: "Supplier payment", icon: Truck },
+            ]).map((tab) => {
+              const on = mode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setMode(tab.id)}
+                  disabled={busy}
+                  className="h-10 rounded-md flex items-center justify-center gap-2 text-sm font-semibold transition-colors"
+                  style={{
+                    background: on ? "var(--pos-panel)" : "transparent",
+                    color: on ? "var(--pos-text)" : "var(--pos-muted)",
+                    boxShadow: on ? "0 1px 2px rgba(0,0,0,0.12)" : "none",
+                  }}
+                >
+                  <tab.icon className="h-4 w-4" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-          {mode === "expense" ? (
-            recent.length === 0 ? (
-              <p className="text-xs" style={{ color: "var(--pos-muted-2)" }}>No recent expenses</p>
-            ) : (
+        {/* Body */}
+        <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_280px] border-t" style={{ borderColor: "var(--pos-border)" }}>
+          <div className="overflow-y-auto px-6 py-5 space-y-5">
+            {mode === "supplier" && (
               <div className="space-y-2">
-                {recent.map((e) => (
-                  <div
-                    key={e.id}
-                    className="rounded-xl border p-2.5"
-                    style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}
+                <div className="flex items-center justify-between gap-2">
+                  <label className={label} style={labelStyle}>Supplier</label>
+                  <PosRegisterSupplier
+                    disabled={busy}
+                    onRegistered={(s) => {
+                      setSuppliers((prev) =>
+                        prev.some((x) => x.id === s.id)
+                          ? prev
+                          : [{ ...s, balance: s.balance ?? 0, code: s.code ?? undefined }, ...prev],
+                      );
+                      setSupplierId(s.id);
+                    }}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <PosSupplierCombobox
+                    suppliers={suppliers}
+                    totalSuppliers={supplierTotal}
+                    value={supplierId}
+                    loading={supplierLoading}
+                    disabled={busy}
+                    onSelect={(s) => {
+                      setSuppliers((prev) => (prev.some((x) => x.id === s.id) ? prev : [...prev, s]));
+                      setSupplierId(s.id);
+                      if ((s.balance ?? 0) > 0 && !amount) setAmount(String(s.balance));
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void loadSuppliers()}
+                    disabled={supplierLoading || busy}
+                    className="h-10 w-10 rounded-lg flex items-center justify-center shrink-0 hover:bg-white/10 disabled:opacity-50"
+                    style={{ border: "1px solid var(--pos-border)", color: "var(--pos-muted)" }}
+                    aria-label="Reload suppliers"
                   >
-                    <div className="flex justify-between gap-2">
-                      <p className="text-xs font-bold text-white truncate">{e.description}</p>
-                      <p className="text-xs font-bold tabular-nums shrink-0" style={{ color: "var(--pos-warn-soft)" }}>
-                        LKR {formatNumber(e.amount)}
+                    <RefreshCw className={`h-4 w-4 ${supplierLoading ? "animate-spin" : ""}`} />
+                  </button>
+                </div>
+                {selectedSupplier && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="px-3 py-2.5 rounded-lg border" style={{ borderColor: "var(--pos-border)", background: "var(--pos-input)" }}>
+                      <p className="text-[11px] font-semibold uppercase tracking-wide" style={labelStyle}>Outstanding</p>
+                      <p className="text-base font-bold tabular-nums" style={{ color: (selectedSupplier.balance ?? 0) > 0 ? "var(--pos-warn-soft)" : "var(--pos-success)" }}>
+                        LKR {formatNumber(selectedSupplier.balance ?? 0)}
                       </p>
                     </div>
-                    <p className="text-[10px] mt-0.5" style={{ color: "var(--pos-muted)" }}>
-                      {e.categoryId || "—"} · {e.paymentMethod} ·{" "}
-                      {new Date(e.date).toLocaleDateString("en-LK", { day: "2-digit", month: "short" })}
-                    </p>
+                    <div className="px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2" style={{ borderColor: "var(--pos-border)", background: "var(--pos-input)" }}>
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wide" style={labelStyle}>Supplier wallet</p>
+                        <p className="text-base font-bold tabular-nums" style={{ color: "var(--pos-success)" }}>LKR {formatNumber(supplierWallet)}</p>
+                      </div>
+                      {supplierWallet > 0.009 && supplierOutstanding > 0.009 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            try {
+                              const applyAmount = Math.min(supplierWallet, supplierOutstanding);
+                              const result = await api.post<{ applied: number; advanceBalance: number }>(`/suppliers/${supplierId}/ap/advance/apply`, { amount: applyAmount });
+                              setSupplierAdvance(result.data.advanceBalance);
+                              await loadSuppliers();
+                              toast.success(`Supplier wallet applied: LKR ${formatNumber(result.data.applied)}`);
+                            } catch (e: unknown) {
+                              toast.error((e as Error).message ?? "Could not apply supplier wallet");
+                            }
+                          }}
+                          className="px-2.5 h-8 rounded-md text-xs font-semibold text-white disabled:opacity-50"
+                          style={{ background: "var(--pos-success)" }}
+                        >
+                          Apply
+                        </button>
+                      )}
+                    </div>
                   </div>
+                )}
+                {selectedSupplier && (supplierOutstanding <= 0.009 || amt > supplierOutstanding + 0.01) && (
+                  <label className="flex items-center gap-2 text-sm" style={{ color: "var(--pos-text-soft)" }}>
+                    <input type="checkbox" checked={keepSupplierAdvance} onChange={(e) => setKeepSupplierAdvance(e.target.checked)} />
+                    Keep the amount above the outstanding in the supplier wallet
+                  </label>
+                )}
+              </div>
+            )}
+
+            {/* Amount */}
+            <div className="space-y-2">
+              <label htmlFor="pos-qe-amount" className={label} style={labelStyle}>Amount</label>
+              <div className="flex items-center gap-2 h-14 px-4 rounded-lg border-2 focus-within:border-[var(--pos-accent)]" style={{ borderColor: "var(--pos-border)", background: "var(--pos-input)" }}>
+                <span className="text-base font-semibold" style={labelStyle}>LKR</span>
+                <input
+                  id="pos-qe-amount"
+                  type="number"
+                  inputMode="decimal"
+                  min={0.01}
+                  step="0.01"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="flex-1 min-w-0 bg-transparent outline-none text-3xl font-bold tabular-nums"
+                  style={{ color: "var(--pos-text)" }}
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            {isExpense && (
+              <>
+                <div className="space-y-2">
+                  <label htmlFor="pos-qe-desc" className={label} style={labelStyle}>What is it for?</label>
+                  <input
+                    id="pos-qe-desc"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="e.g. Three-wheeler hire, packing bags"
+                    className={INPUT_CLS}
+                    style={INPUT_STYLE}
+                  />
+                </div>
+                <fieldset className="space-y-2">
+                  <legend className={`${label} mb-2`} style={labelStyle}>Category</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {EXPENSE_CATEGORIES.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-pressed={categoryId === c}
+                        onClick={() => setCategoryId(c)}
+                        className="h-9 px-3.5 rounded-full text-sm font-medium transition-colors"
+                        style={segBtn(categoryId === c)}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              </>
+            )}
+
+            <fieldset className="space-y-2">
+              <legend className={`${label} mb-2`} style={labelStyle}>Paid by</legend>
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                {PAY_METHODS.map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    aria-pressed={method === m.value}
+                    onClick={() => setMethod(m.value)}
+                    className="h-10 rounded-lg text-sm font-semibold transition-colors"
+                    style={segBtn(method === m.value)}
+                  >
+                    {m.label}
+                  </button>
                 ))}
               </div>
-            )
-          ) : recentPayments.length === 0 ? (
-            <p className="text-xs" style={{ color: "var(--pos-muted-2)" }}>No recent supplier payments</p>
-          ) : (
-            <div className="space-y-2">
-              {recentPayments.map((p) => (
-                <div
-                  key={p.id}
-                  className="rounded-xl border p-2.5"
-                  style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}
-                >
-                  <div className="flex justify-between gap-2">
-                    <p className="text-xs font-bold text-white truncate">{p.supplier?.name ?? "Supplier"}</p>
-                    <p className="text-xs font-bold tabular-nums shrink-0" style={{ color: "var(--pos-accent-soft)" }}>
-                      LKR {formatNumber(p.amount)}
-                    </p>
-                  </div>
-                  <p className="text-[10px] mt-0.5" style={{ color: "var(--pos-muted)" }}>
-                    {p.method}
-                    {p.reference ? ` · ${p.reference}` : ""}
-                    {" · "}
-                    {new Date(p.paidAt).toLocaleDateString("en-LK", { day: "2-digit", month: "short" })}
-                  </p>
+            </fieldset>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              {isExpense && (
+                <div className="space-y-2">
+                  <label htmlFor="pos-qe-date" className={label} style={labelStyle}>Date</label>
+                  <input id="pos-qe-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={INPUT_CLS} style={INPUT_STYLE} />
                 </div>
-              ))}
+              )}
+              <div className="space-y-2">
+                <label htmlFor="pos-qe-ref" className={label} style={labelStyle}>{method === "CHEQUE" ? "Cheque number" : "Reference (optional)"}</label>
+                <input
+                  id="pos-qe-ref"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder={method === "CHEQUE" ? "Cheque number" : "Receipt or bill number"}
+                  className={INPUT_CLS}
+                  style={INPUT_STYLE}
+                />
+              </div>
+              {method === "CHEQUE" && (
+                <div className="space-y-2">
+                  <label htmlFor="pos-qe-chqdate" className={label} style={labelStyle}>Cheque date</label>
+                  <input id="pos-qe-chqdate" type="date" value={chequeDue} min="2000-01-01" max="2099-12-31" onChange={(e) => setChequeDue(e.target.value)} className={INPUT_CLS} style={INPUT_STYLE} />
+                </div>
+              )}
+              {!isExpense && (
+                <div className="space-y-2 sm:col-span-2">
+                  <label htmlFor="pos-qe-notes" className={label} style={labelStyle}>Note (optional)</label>
+                  <input id="pos-qe-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Note for this payment" className={INPUT_CLS} style={INPUT_STYLE} />
+                </div>
+              )}
+              {(method === "CHEQUE" || (!isExpense && method === "BANK_TRANSFER")) && (
+                <div className="space-y-2 sm:col-span-2">
+                  <label htmlFor="pos-qe-bank" className={label} style={labelStyle}>Our bank account</label>
+                  <select id="pos-qe-bank" value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} disabled={busy} className={INPUT_CLS} style={INPUT_STYLE}>
+                    <option value="">
+                      {selectableBanks.length === 0 ? "No bank accounts — add one in Accounting → Banks" : "Select bank account…"}
+                    </option>
+                    {selectableBanks.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.code} · {b.name}
+                        {b.bankName ? ` (${b.bankName})` : ""}
+                        {typeof b.currentBalance === "number" ? ` — LKR ${formatNumber(b.currentBalance)}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
-          )}
+          </div>
+
+          {/* Recent */}
+          <aside className="hidden md:flex flex-col min-h-0 border-l" style={{ borderColor: "var(--pos-border)", background: "var(--pos-elevated)" }}>
+            <p className="px-5 pt-5 pb-3 text-xs font-semibold uppercase tracking-wide shrink-0" style={labelStyle}>
+              {isExpense ? "Recent expenses" : "Recent supplier payments"}
+            </p>
+            <ul className="flex-1 overflow-y-auto px-5 pb-5 space-y-1">
+              {(isExpense ? recent.length : recentPayments.length) === 0 && (
+                <li className="text-sm" style={{ color: "var(--pos-muted-2)" }}>Nothing yet</li>
+              )}
+              {isExpense
+                ? recent.map((e) => (
+                    <li key={e.id} className="py-2 border-b" style={{ borderColor: "var(--pos-border)" }}>
+                      <div className="flex justify-between gap-2 text-sm">
+                        <span className="font-medium truncate" style={{ color: "var(--pos-text)" }}>{e.description}</span>
+                        <span className="font-semibold tabular-nums shrink-0" style={{ color: "var(--pos-text)" }}>{formatNumber(e.amount)}</span>
+                      </div>
+                      <p className="text-xs" style={labelStyle}>
+                        {e.categoryId || "—"} · {e.paymentMethod} · {new Date(e.date).toLocaleDateString("en-LK", { day: "2-digit", month: "short" })}
+                      </p>
+                    </li>
+                  ))
+                : recentPayments.map((p) => (
+                    <li key={p.id} className="py-2 border-b" style={{ borderColor: "var(--pos-border)" }}>
+                      <div className="flex justify-between gap-2 text-sm">
+                        <span className="font-medium truncate" style={{ color: "var(--pos-text)" }}>{p.supplier?.name ?? "Supplier"}</span>
+                        <span className="font-semibold tabular-nums shrink-0" style={{ color: "var(--pos-text)" }}>{formatNumber(p.amount)}</span>
+                      </div>
+                      <p className="text-xs" style={labelStyle}>
+                        {p.method}{p.reference ? ` · ${p.reference}` : ""} · {new Date(p.paidAt).toLocaleDateString("en-LK", { day: "2-digit", month: "short" })}
+                      </p>
+                    </li>
+                  ))}
+            </ul>
+          </aside>
         </div>
-      </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t shrink-0" style={{ borderColor: "var(--pos-border)" }}>
+          <p className="text-sm tabular-nums min-w-0 truncate" style={labelStyle}>
+            {amt > 0
+              ? <>LKR <span className="font-bold" style={{ color: "var(--pos-text)" }}>{formatNumber(amt)}</span>{fromDrawer ? " out of the cash drawer" : ` by ${method.replace(/_/g, " ").toLowerCase()}`}</>
+              : "A manager approves payments above your limit."}
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onBack}
+              disabled={busy}
+              className="h-11 px-4 rounded-lg text-sm font-semibold disabled:opacity-40"
+              style={{ border: "1px solid var(--pos-border)", color: "var(--pos-text-soft)" }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="h-11 px-5 rounded-lg flex items-center gap-2 text-sm font-bold text-white disabled:opacity-50"
+              style={{ background: isExpense ? "var(--pos-warn)" : "var(--pos-accent)" }}
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : isExpense ? <TrendingDown className="h-4 w-4" /> : <Banknote className="h-4 w-4" />}
+              {isExpense ? "Record expense" : "Pay supplier"}
+            </button>
+          </div>
+        </div>
+      </form>
     </div>
   );
 }

@@ -190,8 +190,8 @@ export function PosPromotionsPanel({
     <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
       <div className="flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
-          <Tag className="h-4 w-4" style={{ color: "var(--pos-accent)" }} />
-          <h2 className="text-white font-bold text-base">Discounts & Promotions</h2>
+          <Tag className="pos-dup-title h-4 w-4" style={{ color: "var(--pos-accent)" }} />
+          <h2 className="pos-dup-title text-white font-bold text-base">Discounts & Promotions</h2>
           <Badge className="ml-1 text-[10px]" style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-violet-soft)" }}>
             {profile.label}
           </Badge>
@@ -210,7 +210,7 @@ export function PosPromotionsPanel({
           </button>
           <button
             onClick={onBack}
-            className="text-xs font-semibold px-3 h-8 rounded-lg"
+            className="pos-dup-back text-xs font-semibold px-3 h-8 rounded-lg"
             style={{ color: "var(--pos-muted)" }}
           >
             ← Back

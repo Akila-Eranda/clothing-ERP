@@ -221,8 +221,8 @@ export function PosWarrantyPanel({ initialSaleId, onInitialSaleConsumed }: PosWa
     <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
       <div className="flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
-          <Wrench className="h-5 w-5" style={{ color: "var(--pos-accent)" }} />
-          <h2 className="text-white font-bold text-base">Warranty Claim</h2>
+          <Wrench className="pos-dup-title h-5 w-5" style={{ color: "var(--pos-accent)" }} />
+          <h2 className="pos-dup-title text-white font-bold text-base">Warranty Claim</h2>
         </div>
         {step !== "search" && (
           <button
