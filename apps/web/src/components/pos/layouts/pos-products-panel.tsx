@@ -417,7 +417,7 @@ export function PosProductsPanel(props: Props) {
                       <span className="text-sm font-bold block" style={{ color: "var(--pos-price)" }}>
                         LKR {formatNumber(s.price)}
                       </span>
-                      <span className="text-[10px]" style={{ color: "var(--pos-muted-2)" }}>
+                      <span className="text-[11px]" style={{ color: "var(--pos-muted-2)" }}>
                         {s.time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                       </span>
                     </div>

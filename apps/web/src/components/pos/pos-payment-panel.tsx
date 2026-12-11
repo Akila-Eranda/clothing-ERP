@@ -133,7 +133,7 @@ export function PosPaymentPanel({
           Advanced Payment
         </span>
         <span
-          className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md"
+          className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md"
           style={{ background: "var(--pos-panel)", border: "1px solid var(--pos-border)", color: "var(--pos-muted)" }}
         >
           {state.currency}
@@ -205,11 +205,11 @@ export function PosPaymentPanel({
 
       {state.allowPartial && hasCreditCustomer && !state.splitMode && (
         <div className="rounded-xl px-3 py-2.5 space-y-2" style={{ background: "var(--pos-input)", border: "1px solid var(--pos-border)" }}>
-          <p className="text-[10px] font-semibold" style={{ color: "var(--pos-accent-soft)" }}>
+          <p className="text-[11px] font-semibold" style={{ color: "var(--pos-accent-soft)" }}>
             Pay part now — balance goes on customer credit account
           </p>
           <div className="space-y-1">
-            <label className="text-[10px] font-semibold" style={{ color: "var(--pos-muted)" }}>Paying now (LKR)</label>
+            <label className="text-[11px] font-semibold" style={{ color: "var(--pos-muted)" }}>Paying now (LKR)</label>
             <Input
               ref={partialPayInputRef}
               type="number"
@@ -243,7 +243,7 @@ export function PosPaymentPanel({
             </div>
           )}
           {onCreditAmt > 0.01 && creditAvailable !== undefined && onCreditAmt > creditAvailable + 0.01 && (
-            <p className="text-[10px] text-red-400">Exceeds credit available (LKR {formatNumber(creditAvailable)})</p>
+            <p className="text-[11px] text-red-400">Exceeds credit available (LKR {formatNumber(creditAvailable)})</p>
           )}
         </div>
       )}
@@ -314,7 +314,7 @@ export function PosPaymentPanel({
             </div>
           ))}
           <button type="button" onClick={addLine}
-            className="text-[10px] flex items-center gap-1 font-semibold"
+            className="text-[11px] flex items-center gap-1 font-semibold"
             style={{ color: "var(--pos-accent)" }}>
             <Plus className="h-3 w-3" /> Add payment line
           </button>
@@ -328,7 +328,7 @@ export function PosPaymentPanel({
       ) : (
         <div className="space-y-1 px-1">
           {customerWallet !== undefined && (
-            <div className="flex items-center gap-1.5 text-[10px]" style={{ color: "var(--pos-muted)" }}>
+            <div className="flex items-center gap-1.5 text-[11px]" style={{ color: "var(--pos-muted)" }}>
               <Wallet className="h-3 w-3" /> Wallet: LKR {formatNumber(customerWallet)}
             </div>
           )}
@@ -337,14 +337,14 @@ export function PosPaymentPanel({
               className="rounded-xl px-3 py-2 space-y-1"
               style={{ background: "var(--pos-input)", border: "1px solid var(--pos-border)" }}
             >
-              <div className="flex items-center justify-between text-[10px]" style={{ color: "var(--pos-muted)" }}>
+              <div className="flex items-center justify-between text-[11px]" style={{ color: "var(--pos-muted)" }}>
                 <span className="flex items-center gap-1"><UserCheck className="h-3 w-3" /> Credit available</span>
                 <span style={{ color: creditAvailable < totalAmt ? "var(--pos-warn)" : "var(--pos-success-soft)" }}>
                   LKR {formatNumber(creditAvailable)}
                 </span>
               </div>
               {customerCreditBalance !== undefined && customerCreditBalance > 0 && (
-                <div className="flex items-center justify-between text-[10px]" style={{ color: "var(--pos-warn-soft)" }}>
+                <div className="flex items-center justify-between text-[11px]" style={{ color: "var(--pos-warn-soft)" }}>
                   <span>Outstanding owed</span>
                   <span className="font-bold tabular-nums">LKR {formatNumber(customerCreditBalance)}</span>
                 </div>

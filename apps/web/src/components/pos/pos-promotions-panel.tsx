@@ -192,10 +192,10 @@ export function PosPromotionsPanel({
         <div className="flex items-center gap-2">
           <Tag className="pos-dup-title h-4 w-4" style={{ color: "var(--pos-accent)" }} />
           <h2 className="pos-dup-title text-white font-bold text-base">Discounts & Promotions</h2>
-          <Badge className="ml-1 text-[10px]" style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-violet-soft)" }}>
+          <Badge className="ml-1 text-[11px]" style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-violet-soft)" }}>
             {profile.label}
           </Badge>
-          <Badge className="text-[10px]" style={{ background: "rgba(16,185,129,0.15)", color: "var(--pos-success-soft)" }}>
+          <Badge className="text-[11px]" style={{ background: "rgba(16,185,129,0.15)", color: "var(--pos-success-soft)" }}>
             {liveCount} live
           </Badge>
         </div>
@@ -228,13 +228,13 @@ export function PosPromotionsPanel({
             Quick create coupon
           </p>
           {!canManage && (
-            <p className="text-[10px]" style={{ color: "var(--pos-warn-soft)" }}>
+            <p className="text-[11px]" style={{ color: "var(--pos-warn-soft)" }}>
               View & apply only — admin can create / toggle.
             </p>
           )}
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-semibold" style={{ color: "var(--pos-muted)" }}>Name *</label>
+            <label className="text-[11px] font-semibold" style={{ color: "var(--pos-muted)" }}>Name *</label>
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -247,7 +247,7 @@ export function PosPromotionsPanel({
 
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1.5">
-              <label className="text-[10px] font-semibold" style={{ color: "var(--pos-muted)" }}>Type</label>
+              <label className="text-[11px] font-semibold" style={{ color: "var(--pos-muted)" }}>Type</label>
               <select
                 value={discountType}
                 onChange={(e) => setDiscountType(e.target.value as "PERCENTAGE" | "FIXED")}
@@ -260,7 +260,7 @@ export function PosPromotionsPanel({
               </select>
             </div>
             <div className="space-y-1.5">
-              <label className="text-[10px] font-semibold" style={{ color: "var(--pos-muted)" }}>Value *</label>
+              <label className="text-[11px] font-semibold" style={{ color: "var(--pos-muted)" }}>Value *</label>
               <Input
                 type="number"
                 min={0}
@@ -275,7 +275,7 @@ export function PosPromotionsPanel({
 
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1.5">
-              <label className="text-[10px] font-semibold" style={{ color: "var(--pos-muted)" }}>Coupon code</label>
+              <label className="text-[11px] font-semibold" style={{ color: "var(--pos-muted)" }}>Coupon code</label>
               <Input
                 value={couponCode}
                 onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
@@ -286,7 +286,7 @@ export function PosPromotionsPanel({
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-[10px] font-semibold" style={{ color: "var(--pos-muted)" }}>Min order</label>
+              <label className="text-[11px] font-semibold" style={{ color: "var(--pos-muted)" }}>Min order</label>
               <Input
                 type="number"
                 min={0}
@@ -300,7 +300,7 @@ export function PosPromotionsPanel({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-semibold" style={{ color: "var(--pos-muted)" }}>Ends (optional)</label>
+            <label className="text-[11px] font-semibold" style={{ color: "var(--pos-muted)" }}>Ends (optional)</label>
             <Input
               type="date"
               value={endsAt}
@@ -321,7 +321,7 @@ export function PosPromotionsPanel({
             Create Promotion
           </Button>
 
-          <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+          <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
             Cart total now: LKR {formatNumber(cartSubtotal)}. Apply a live coupon to the bill.
           </p>
         </div>
@@ -367,7 +367,7 @@ export function PosPromotionsPanel({
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-bold text-white truncate">{p.name}</p>
                           <Badge
-                            className="text-[9px]"
+                            className="text-[11px]"
                             style={{
                               background: live ? "rgba(16,185,129,0.15)" : "rgba(107,114,128,0.2)",
                               color: live ? "var(--pos-success-soft)" : "#9ca3af",
@@ -403,7 +403,7 @@ export function PosPromotionsPanel({
                           size="sm"
                           disabled={busy || !p.couponCode || !live}
                           onClick={() => void applyPromo(p)}
-                          className="h-8 text-[10px] gap-1"
+                          className="h-8 text-[11px] gap-1"
                           style={{
                             background: live && p.couponCode ? "var(--pos-accent)" : "var(--pos-input)",
                             color: live && p.couponCode ? "#fff" : "var(--pos-muted)",

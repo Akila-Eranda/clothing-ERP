@@ -90,7 +90,7 @@ export function PosCartCustomerPicker({
         </div>
         <div className="flex-1 min-w-0">
           <p
-            className="text-[10px] font-semibold uppercase tracking-wide leading-none mb-0.5"
+            className="text-[11px] font-semibold uppercase tracking-wide leading-none mb-0.5"
             style={{ color: "var(--pos-muted)" }}
           >
             {customerLabel}
@@ -102,7 +102,7 @@ export function PosCartCustomerPicker({
             {customer ? customer.name : "Walk-In Customer"}
           </p>
           {customer?.phone && (
-            <p className="text-[10px] truncate mt-0.5" style={{ color: "var(--pos-muted)" }}>
+            <p className="text-[11px] truncate mt-0.5" style={{ color: "var(--pos-muted)" }}>
               {customer.phone}
             </p>
           )}
@@ -150,7 +150,7 @@ export function PosCartCustomerPicker({
             <button
               type="button"
               onClick={() => onRegister(/^\d+$/.test(search.trim()) ? search.trim() : undefined)}
-              className="h-7 px-2 rounded-lg text-[10px] font-bold text-white shrink-0 flex items-center gap-1"
+              className="h-7 px-2 rounded-lg text-[11px] font-bold text-white shrink-0 flex items-center gap-1"
               style={{ background: "var(--pos-accent)" }}
             >
               <Plus className="h-3 w-3" />
@@ -172,7 +172,7 @@ export function PosCartCustomerPicker({
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-semibold text-white">Walk-In Customer</p>
-                <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+                <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                   No account on bill
                 </p>
               </div>
@@ -191,7 +191,7 @@ export function PosCartCustomerPicker({
                 <button
                   type="button"
                   onClick={onRegisterFromEmpty}
-                  className="text-[10px] font-bold px-3 h-7 rounded-lg text-white"
+                  className="text-[11px] font-bold px-3 h-7 rounded-lg text-white"
                   style={{ background: "var(--pos-accent)" }}
                 >
                   Register new
@@ -214,21 +214,21 @@ export function PosCartCustomerPicker({
                   }}
                 >
                   <div
-                    className="h-7 w-7 rounded-full flex items-center justify-center text-white text-[10px] font-bold shrink-0"
+                    className="h-7 w-7 rounded-full flex items-center justify-center text-white text-[11px] font-bold shrink-0"
                     style={{ background: "var(--pos-accent-grad)" }}
                   >
                     {c.name?.[0]}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-white truncate">{c.name}</p>
-                    <p className="text-[10px] truncate" style={{ color: "var(--pos-muted)" }}>
+                    <p className="text-[11px] truncate" style={{ color: "var(--pos-muted)" }}>
                       {c.phone}
                     </p>
                   </div>
                   {customer?.id === c.id ? (
                     <Check className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pos-success)" }} />
                   ) : (
-                    <span className="text-[9px] capitalize shrink-0" style={{ color: "var(--pos-muted)" }}>
+                    <span className="text-[11px] capitalize shrink-0" style={{ color: "var(--pos-muted)" }}>
                       {c.tier}
                     </span>
                   )}

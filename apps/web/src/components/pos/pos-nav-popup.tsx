@@ -57,7 +57,7 @@ export function PosNavPopup({
             aria-label="Close (Esc)"
             title="Close (Esc)"
           >
-            <kbd className="hidden sm:inline px-1.5 py-0.5 rounded border text-[10px]" style={{ borderColor: "var(--pos-border)" }}>Esc</kbd>
+            <kbd className="hidden sm:inline px-1.5 py-0.5 rounded border text-[11px]" style={{ borderColor: "var(--pos-border)" }}>Esc</kbd>
             <X className="h-4 w-4" />
           </button>
         </div>

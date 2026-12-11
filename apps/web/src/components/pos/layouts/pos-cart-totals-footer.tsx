@@ -191,7 +191,7 @@ export function PosCartTotalsFooter({
         </div>
       )}
       {!adminBypass && !pendingDiscountApproval && (
-        <p className="px-4 pb-2 text-[10px]" style={{ color: "var(--pos-muted)" }}>
+        <p className="px-4 pb-2 text-[11px]" style={{ color: "var(--pos-muted)" }}>
           Discounts over {DISCOUNT_APPROVAL_THRESHOLD_PCT}% of subtotal require manager approval via Workflows
         </p>
       )}
@@ -331,7 +331,7 @@ export function PosCartTotalsFooter({
         >
           {checkoutLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Banknote className="h-4 w-4" />}
           Pay Cash
-          <span className="text-[10px] font-mono" style={{ opacity: 0.9 }}>
+          <span className="text-[11px] font-mono" style={{ opacity: 0.9 }}>
             ⌃↵
           </span>
         </button>
@@ -345,7 +345,7 @@ export function PosCartTotalsFooter({
         >
           <ChevronRight className="h-4 w-4" />
           Pay / Card
-          <span className="text-[10px] font-mono" style={{ opacity: 0.9 }}>
+          <span className="text-[11px] font-mono" style={{ opacity: 0.9 }}>
             F9
           </span>
         </button>

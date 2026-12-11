@@ -159,7 +159,7 @@ export function PosCartItemsList({
       <div className="px-2 py-1 overflow-x-auto">
         <table className="pos-cart-table w-full text-left border-collapse">
           <thead>
-            <tr className="text-[10px] uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>
+            <tr className="text-[11px] uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>
               <th className="py-1.5 px-1 font-bold">Product</th>
               <th className="py-1.5 px-1 font-bold text-center w-24">QTY</th>
               <th className="py-1.5 px-1 font-bold text-right w-20">Price</th>
@@ -191,12 +191,12 @@ export function PosCartItemsList({
                     <td className="py-2 px-1 align-middle">
                       <p className="text-xs font-semibold text-white line-clamp-2 leading-tight">{item.productName}</p>
                       {isPosWeightedProduct(item) && (
-                        <p className="text-[10px] truncate" style={{ color: "var(--pos-muted)" }}>
+                        <p className="text-[11px] truncate" style={{ color: "var(--pos-muted)" }}>
                           Weight · edit grams
                         </p>
                       )}
                       {lineDisc > 0.001 && (
-                        <p className="text-[10px] font-semibold" style={{ color: "var(--pos-success-soft)" }}>
+                        <p className="text-[11px] font-semibold" style={{ color: "var(--pos-success-soft)" }}>
                           Disc −LKR {formatNumber(lineDisc)}
                           {item.discountType === "percentage" && item.discountAmount > 0
                             ? ` (${item.discountAmount}%)`
@@ -204,7 +204,7 @@ export function PosCartItemsList({
                         </p>
                       )}
                       {lineDisc > 0.001 && (
-                        <p className="text-[10px] line-through tabular-nums" style={{ color: "var(--pos-muted)" }}>
+                        <p className="text-[11px] line-through tabular-nums" style={{ color: "var(--pos-muted)" }}>
                           LKR {formatNumber(lineGross)}
                         </p>
                       )}
@@ -274,12 +274,12 @@ export function PosCartItemsList({
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-white truncate">{item.productName}</p>
                 {weighted && (
-                  <p className="text-[10px] truncate" style={{ color: "var(--pos-muted)" }}>
+                  <p className="text-[11px] truncate" style={{ color: "var(--pos-muted)" }}>
                     Weight · edit grams
                   </p>
                 )}
                 {lineDisc > 0.001 && (
-                  <p className="text-[10px] font-semibold truncate" style={{ color: "var(--pos-success-soft)" }}>
+                  <p className="text-[11px] font-semibold truncate" style={{ color: "var(--pos-success-soft)" }}>
                     Disc −LKR {formatNumber(lineDisc)}
                     {item.discountType === "percentage" && item.discountAmount > 0
                       ? ` (${item.discountAmount}%)`
@@ -300,7 +300,7 @@ export function PosCartItemsList({
               <div className="shrink-0 min-w-[4.5rem] text-right">
                 {lineDisc > 0.001 && (
                   <p
-                    className="text-[10px] tabular-nums line-through leading-none mb-0.5"
+                    className="text-[11px] tabular-nums line-through leading-none mb-0.5"
                     style={{ color: "var(--pos-muted)" }}
                   >
                     LKR {formatNumber(lineGross)}

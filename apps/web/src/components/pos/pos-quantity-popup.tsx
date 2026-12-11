@@ -386,7 +386,7 @@ export function PosQuantityPopup({
     variants.length === 1 ? "grid-cols-1" : variants.length === 2 ? "grid-cols-2" : "grid-cols-3";
 
   return (
-    <div
+    <div role="dialog" aria-modal="true" aria-label="Quantity"
       className="fixed inset-0 z-[120] flex items-center justify-center p-4"
       style={{ background: "rgba(0,0,0,0.72)" }}
       onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}
@@ -414,13 +414,13 @@ export function PosQuantityPopup({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="text-[10px] font-semibold px-2.5 py-1 rounded-full"
+              className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
               style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-accent-soft)" }}
             >
               {isWeighted ? `Max ${gramsLimit} g` : `Max qty ${stockLimit}`}
             </span>
             <span
-              className="text-[10px] font-semibold px-2.5 py-1 rounded-full"
+              className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
               style={{ background: "rgba(16,185,129,0.15)", color: "var(--pos-success-soft)" }}
             >
               {isWeighted
@@ -429,7 +429,7 @@ export function PosQuantityPopup({
             </span>
             {profile.type === ShopType.CLOTHING && selectedVariant?.locationLabel ? (
               <span
-                className="text-[10px] font-semibold px-2.5 py-1 rounded-full max-w-[160px] truncate"
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full max-w-[160px] truncate"
                 style={{ background: "rgba(148,163,184,0.15)", color: "var(--pos-muted)" }}
                 title={selectedVariant.locationLabel}
               >
@@ -497,7 +497,7 @@ export function PosQuantityPopup({
                         }}
                       >
                         <p className="text-sm font-bold text-white">{v.size}</p>
-                        <p className="text-[10px] mt-0.5 tabular-nums" style={{ color: v.stock > 0 ? "var(--pos-success-soft)" : "#dc2626" }}>
+                        <p className="text-[11px] mt-0.5 tabular-nums" style={{ color: v.stock > 0 ? "var(--pos-success-soft)" : "#dc2626" }}>
                           {v.stock} left
                         </p>
                       </button>
@@ -675,7 +675,7 @@ export function PosQuantityPopup({
                 </button>
               </div>
               {isWeighted ? (
-                <p className="text-[10px] tabular-nums" style={{ color: "var(--pos-muted)" }}>
+                <p className="text-[11px] tabular-nums" style={{ color: "var(--pos-muted)" }}>
                   = {formatPosWeightQty(qty, activeWeight)} · {money(unitPriceValue)}/kg
                 </p>
               ) : null}
@@ -687,7 +687,7 @@ export function PosQuantityPopup({
                   Sale price
                 </p>
                 {hasPriceCut ? (
-                  <p className="text-[10px] tabular-nums truncate" style={{ color: "var(--pos-muted)" }}>
+                  <p className="text-[11px] tabular-nums truncate" style={{ color: "var(--pos-muted)" }}>
                     List {money(listPrice)}
                   </p>
                 ) : null}
@@ -738,7 +738,7 @@ export function PosQuantityPopup({
             style={{ background: "var(--pos-input)", borderColor: "var(--pos-border)" }}
           >
             <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>
+              <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>
                 Line total
               </p>
               <p className="text-sm text-white/80 tabular-nums mt-1">

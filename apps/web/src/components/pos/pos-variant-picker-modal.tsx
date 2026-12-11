@@ -88,7 +88,7 @@ export function PosVariantPickerModal({
   }, [onClose, onSelect, variants, focusIdx]);
 
   return (
-    <div
+    <div role="dialog" aria-modal="true" aria-label="Choose a variant"
       className="fixed inset-0 z-[80] flex items-center justify-center p-4"
       style={{ background: "rgba(0,0,0,0.65)" }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
@@ -146,18 +146,18 @@ export function PosVariantPickerModal({
                     </p>
                     {(out || v.stock <= LOW_STOCK_AT) && (
                       <span
-                        className="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0"
+                        className="text-[11px] font-bold px-1.5 py-0.5 rounded shrink-0"
                         style={{ background: tone.bg, color: tone.text }}
                       >
                         {tone.label}
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] font-mono truncate" style={{ color: "var(--pos-muted)" }}>
+                  <p className="text-[11px] font-mono truncate" style={{ color: "var(--pos-muted)" }}>
                     {v.barcode || v.sku}
                     {v.barcode && v.sku !== v.barcode ? ` · ${v.sku}` : ""}
                   </p>
-                  <p className="text-[10px] mt-0.5 font-semibold" style={{ color: tone.pill }}>
+                  <p className="text-[11px] mt-0.5 font-semibold" style={{ color: tone.pill }}>
                     Stock: {v.stock}
                   </p>
                 </div>
@@ -166,7 +166,7 @@ export function PosVariantPickerModal({
                     LKR {formatNumber(v.unitPrice)}
                   </p>
                   {idx < 9 && (
-                    <p className="text-[9px] font-mono mt-0.5" style={{ color: "var(--pos-muted-2)" }}>{idx + 1}</p>
+                    <p className="text-[11px] font-mono mt-0.5" style={{ color: "var(--pos-muted-2)" }}>{idx + 1}</p>
                   )}
                 </div>
               </button>

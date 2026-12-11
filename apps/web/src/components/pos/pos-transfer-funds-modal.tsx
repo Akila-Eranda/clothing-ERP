@@ -169,7 +169,7 @@ export function PosTransferFundsModal({ onClose, onTransferred }: PosTransferFun
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
+    <div role="dialog" aria-modal="true" aria-label="Transfer funds" className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}

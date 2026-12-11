@@ -62,7 +62,7 @@ export function PosPriceCheckModal({ onClose }: { onClose: () => void }) {
   }, [code]);
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }} onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label="Price check" className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }} onClick={onClose}>
       <div
         className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden max-h-[88vh] flex flex-col"
         style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}

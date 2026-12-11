@@ -299,7 +299,7 @@ export function PosWarrantyPanel({ initialSaleId, onInitialSaleConsumed }: PosWa
                         <button
                           type="button"
                           onClick={() => loadSale(row)}
-                          className="text-[10px] font-bold px-2 py-1 rounded-lg text-white"
+                          className="text-[11px] font-bold px-2 py-1 rounded-lg text-white"
                           style={{ background: "var(--pos-accent)" }}
                         >
                           Select

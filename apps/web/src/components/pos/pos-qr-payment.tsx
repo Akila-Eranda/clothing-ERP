@@ -227,7 +227,7 @@ export function PosQrPayment({
               LKR {formatNumber(amount)}
             </p>
             {feeBlock}
-            <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+            <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
               {rendered?.mode === "DYNAMIC" ? "Amount is in the QR" : "Customer enters the amount"}
             </p>
             <button

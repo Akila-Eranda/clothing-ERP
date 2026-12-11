@@ -811,13 +811,13 @@ export function PosReloadPanel({
             <span className="opacity-90 font-mono tabular-nums">· LKR {formatMoney(face)}</span>
           )}
         </button>
-        <p className="text-center text-[10px]" style={{ color: hintColor }}>
+        <p className="text-center text-[11px]" style={{ color: hintColor }}>
           ← → move · ↑ ↓ sections · Enter add
         </p>
       </div>
 
       {quickPayOpen && operator && quickPayUrl && typeof document !== "undefined" && createPortal(
-        <div
+        <div role="dialog" aria-modal="true" aria-label="Reload / recharge"
           className="fixed inset-0 z-[200] flex items-center justify-center p-3"
           style={{ background: "rgba(0,0,0,0.75)" }}
           onKeyDown={(e) => {
@@ -838,7 +838,7 @@ export function PosReloadPanel({
                 title="Cancel"
                 onClick={cancelQuickPay}
                 className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-              >
+               aria-label="Cancel">
                 <X className="h-4 w-4" />
               </button>
             </div>

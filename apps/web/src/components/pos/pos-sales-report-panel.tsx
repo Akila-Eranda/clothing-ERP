@@ -1,14 +1,9 @@
 "use client";
 
-import { Loading, LoadingCenter, LoadingScreen } from "@/components/ui/loading";
 import * as React from "react";
-import { BarChart2, Loader2, RefreshCw, Receipt } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, RefreshCw, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { useShopWorkspace } from "@/lib/use-shop-profile";
 import { formatNumber } from "@/lib/utils";
 import { parseApiList } from "@/lib/parse-api-list";
 import { businessDay } from "@/lib/business-day";
@@ -74,7 +69,7 @@ type SaleRow = {
 };
 
 export function PosSalesReportPanel({
-  onBack,
+  onBack: _onBack,
   viewAll = false,
   onOpenSale,
 }: {
@@ -82,7 +77,6 @@ export function PosSalesReportPanel({
   viewAll?: boolean;
   onOpenSale?: (saleId: string) => void;
 }) {
-  const { profile } = useShopWorkspace();
   const today = businessDay();
   const [date, setDate] = React.useState(today);
   const [loading, setLoading] = React.useState(true);
@@ -144,232 +138,189 @@ export function PosSalesReportPanel({
 
   const payMethods = Object.entries(summary?.byPaymentMethod ?? {}).sort((a, b) => b[1] - a[1]);
 
+  const shiftDay = (delta: number) => {
+    const d = new Date(`${date}T12:00:00`);
+    d.setDate(d.getDate() + delta);
+    const next = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (next <= today) setDate(next);
+  };
+  const yesterday = (() => {
+    const d = new Date(`${today}T12:00:00`);
+    d.setDate(d.getDate() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const payTotal = payMethods.reduce((s, [, a]) => s + a, 0);
+  const METHOD_COLOR: Record<string, string> = { CASH: "#10b981", CARD: "#3b82f6", QR: "#a855f7", BANK_TRANSFER: "#06b6d4", CHEQUE: "#f59e0b", WALLET: "#ec4899", CUSTOMER_CREDIT: "#f97316" };
+  const label = (m: string) => m.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+  const muted = { color: "var(--pos-muted)" } as const;
+  const text = { color: "var(--pos-text)" } as const;
+  const card = { background: "var(--pos-card)", borderColor: "var(--pos-border)" } as const;
+
   return (
-    <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
-      <div className="flex items-center justify-between shrink-0 flex-wrap gap-2">
-        <div className="flex items-center gap-2">
-          <BarChart2 className="pos-dup-title h-4 w-4" style={{ color: "var(--pos-accent)" }} />
-          <h2 className="pos-dup-title text-white font-bold text-base">
-            {viewAll ? "Sales Report" : "My Sales Report"}
-          </h2>
-          <Badge className="text-[10px]" style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-violet-soft)" }}>
-            {profile.label}
-          </Badge>
-          {!viewAll && (
-            <Badge className="text-[10px]" style={{ background: "var(--pos-warn-bg)", color: "var(--pos-warn-soft)" }}>
-              Own sales only
-            </Badge>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <Input
+    <div className="flex flex-col h-full min-h-0 p-4 gap-3">
+      {/* Day + shift */}
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex items-center rounded-lg overflow-hidden" style={{ border: "1px solid var(--pos-border)", background: "var(--pos-input)" }}>
+          <button type="button" onClick={() => shiftDay(-1)} className="h-11 w-10 flex items-center justify-center hover:bg-white/10" style={muted} aria-label="Previous day"><ChevronLeft className="h-4 w-4" /></button>
+          <input
             type="date"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="h-8 w-[140px] rounded-lg border-0 text-white text-xs"
-            style={{ background: "var(--pos-input)", border: "1px solid var(--pos-border)" }}
+            max={today}
+            onChange={(e) => e.target.value && setDate(e.target.value)}
+            aria-label="Report date"
+            className="h-11 px-2 bg-transparent text-sm outline-none"
+            style={text}
           />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void load()}
-            className="h-8 gap-1.5"
-            style={{ borderColor: "var(--pos-border)", color: "var(--pos-muted)", background: "transparent" }}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </Button>
+          <button type="button" onClick={() => shiftDay(1)} disabled={date >= today} className="h-11 w-10 flex items-center justify-center hover:bg-white/10 disabled:opacity-30" style={muted} aria-label="Next day"><ChevronRight className="h-4 w-4" /></button>
+        </div>
+        {([{ id: today, label: "Today" }, { id: yesterday, label: "Yesterday" }]).map((c) => (
           <button
-            onClick={onBack}
-            className="pos-dup-back text-xs font-semibold px-3 h-8 rounded-lg"
-            style={{ color: "var(--pos-muted)" }}
+            key={c.label}
+            type="button"
+            aria-pressed={date === c.id}
+            onClick={() => setDate(c.id)}
+            className="h-9 px-3.5 rounded-full text-xs font-semibold"
+            style={{
+              background: date === c.id ? "rgba(var(--pos-accent-rgb),0.14)" : "transparent",
+              color: date === c.id ? "var(--pos-accent)" : "var(--pos-text-soft)",
+              border: `1px solid ${date === c.id ? "var(--pos-accent)" : "var(--pos-border)"}`,
+            }}
           >
-            ← Back
+            {c.label}
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-3 text-xs" style={muted}>
+          <span>{shiftLabel}{shiftTime ? ` · ${shiftTime}` : ""}</span>
+          {!viewAll && <span className="px-2 py-0.5 rounded-full font-semibold" style={{ background: "var(--pos-warn-bg)", color: "var(--pos-warn-soft)" }}>Your sales only</span>}
+          <button type="button" onClick={() => void load()} className="h-9 w-9 rounded-lg flex items-center justify-center hover:bg-white/10" style={{ border: "1px solid var(--pos-border)" }} aria-label="Refresh" title="Refresh (updates every 20 s)">
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
 
-      {loading ? (
-        <LoadingCenter className="flex-1 py-0" size={88} />
+      {loading && !summary ? (
+        <div className="flex-1 flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin" style={muted} /></div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-3">
-          {/* Live drawer — shift scoped */}
-          <div
-            className="rounded-xl border p-4"
-            style={{ background: "rgba(16,185,129,0.1)", borderColor: "rgba(16,185,129,0.35)" }}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[10px] uppercase tracking-wide font-semibold" style={{ color: "var(--pos-success-soft)" }}>
-                  Cash in counter · {shiftLabel}
-                </p>
-                {shiftTime && (
-                  <p className="text-[11px] mt-0.5" style={{ color: "var(--pos-muted)" }}>{shiftTime}</p>
-                )}
-              </div>
-              <div className="text-right">
-                <p className="text-2xl font-black tabular-nums" style={{ color: "var(--pos-success)" }}>
-                  {drawerHidden ? "Hidden" : `LKR ${formatNumber(liveDrawer)}`}
-                </p>
-                <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>{drawerHidden ? "Blind cash count" : "Expected in drawer"}</p>
-              </div>
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-0.5">
+          {/* Hero numbers */}
+          <div className="grid gap-3" style={{ gridTemplateColumns: "minmax(0,1.3fr) repeat(3, minmax(0,1fr))" }}>
+            <div className="rounded-xl border p-4" style={{ background: "rgba(var(--pos-accent-rgb),0.08)", borderColor: "var(--pos-accent)" }}>
+              <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--pos-accent)" }}>Cash in the drawer</p>
+              <p className="text-3xl font-black tabular-nums mt-1" style={text}>{drawerHidden ? "Hidden" : `LKR ${formatNumber(liveDrawer)}`}</p>
+              <p className="text-[11px] mt-1" style={muted}>{drawerHidden ? "Blind cash count: count the drawer when you close." : "Expected, from this shift's movements"}</p>
             </div>
-            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4 pt-3 border-t" style={{ borderColor: "rgba(16,185,129,0.2)" }}>
-              {[
-                { label: "Opening", value: openingBalance, color: "var(--pos-success-soft)" },
-                { label: "Cash sales", value: summary?.cash?.cashSalesNet ?? null, color: "var(--pos-success-soft)" },
-                { label: "Cash out", value: summary?.cash?.cashOut ?? 0, color: "#f87171" },
-                { label: "Shift income", value: income, color: "var(--pos-accent)" },
-              ].map((s) => (
-                <div key={s.label}>
-                  <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>{s.label}</p>
-                  <p className="text-sm font-bold tabular-nums mt-0.5" style={{ color: s.color }}>
-                    {s.value === null ? "—" : `LKR ${formatNumber(s.value)}`}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Income vs expenses vs supplier (separate) — this shift only */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="rounded-xl border p-4" style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}>
-              <p className="text-[10px] uppercase tracking-wide font-semibold" style={{ color: "var(--pos-accent-soft)" }}>Shift income</p>
-              <p className="text-xl font-bold tabular-nums mt-1" style={{ color: "var(--pos-accent)" }}>
-                LKR {formatNumber(income)}
-              </p>
-              <p className="text-[10px] mt-1" style={{ color: "var(--pos-muted)" }}>
-                {summary?.totalSales ?? 0} bills · {summary?.totalItems ?? 0} items
-              </p>
-            </div>
-            <div className="rounded-xl border p-4" style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}>
-              <p className="text-[10px] uppercase tracking-wide font-semibold" style={{ color: "var(--pos-warn-soft)" }}>Shift expenses</p>
-              <p className="text-xl font-bold tabular-nums mt-1" style={{ color: "var(--pos-warn)" }}>
-                LKR {formatNumber(expenses)}
-              </p>
-              <p className="text-[10px] mt-1" style={{ color: "var(--pos-muted)" }}>
-                Shop OpEx (cash {formatNumber(summary?.cashExpenses ?? 0)})
-              </p>
-            </div>
-            <div className="rounded-xl border p-4" style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}>
-              <p className="text-[10px] uppercase tracking-wide font-semibold" style={{ color: "#fca5a5" }}>Supplier payments</p>
-              <p className="text-xl font-bold tabular-nums mt-1" style={{ color: "#ef4444" }}>
-                LKR {formatNumber(supplierPayments)}
-              </p>
-              <p className="text-[10px] mt-1" style={{ color: "var(--pos-muted)" }}>
-                Cash-out · not expense · cash {formatNumber(summary?.cashSupplierPayments ?? 0)}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
             {[
-              { label: "Net (income − expenses)", value: `LKR ${formatNumber(netIncome)}`, color: netIncome >= 0 ? "var(--pos-success-soft)" : "#f87171" },
-              { label: "Bills", value: String(summary?.totalSales ?? 0), color: "var(--pos-success-soft)" },
-              { label: "Avg bill", value: `LKR ${formatNumber(avgBill)}`, color: "var(--pos-violet-soft)" },
-              { label: "Tax / discounts", value: `LKR ${formatNumber(summary?.totalTax ?? 0)} / ${formatNumber(summary?.totalDiscount ?? 0)}`, color: "var(--pos-warn-soft)" },
-            ].map((s) => (
-              <div
-                key={s.label}
-                className="rounded-xl border p-3"
-                style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}
-              >
-                <p className="text-[10px] uppercase tracking-wide" style={{ color: "var(--pos-muted)" }}>{s.label}</p>
-                <p className="text-lg font-bold tabular-nums mt-1" style={{ color: s.color }}>{s.value}</p>
+              { k: "Sales", v: `LKR ${formatNumber(income)}`, sub: `${summary?.totalSales ?? 0} bills · ${summary?.totalItems ?? 0} items` },
+              { k: "Average bill", v: `LKR ${formatNumber(avgBill)}`, sub: `Tax ${formatNumber(summary?.totalTax ?? 0)} · Discounts ${formatNumber(summary?.totalDiscount ?? 0)}` },
+              { k: "Net (sales - expenses)", v: `LKR ${formatNumber(netIncome)}`, sub: "", tone: netIncome >= 0 ? "var(--pos-success)" : "#f87171" },
+            ].map((x) => (
+              <div key={x.k} className="rounded-xl border p-4" style={card}>
+                <p className="text-[11px] font-semibold uppercase tracking-wider" style={muted}>{x.k}</p>
+                <p className="text-xl font-bold tabular-nums mt-1 truncate" style={{ color: x.tone ?? "var(--pos-text)" }}>{x.v}</p>
+                {x.sub && <p className="text-[11px] mt-1" style={muted}>{x.sub}</p>}
               </div>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-[280px_1fr] gap-3">
-            <div
-              className="rounded-xl border p-4 space-y-2"
-              style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}
-            >
-              <p className="text-xs font-semibold" style={{ color: "var(--pos-accent-soft)" }}>Payment mix</p>
-              {payMethods.length === 0 ? (
-                <p className="text-xs" style={{ color: "var(--pos-muted-2)" }}>No payments</p>
-              ) : (
-                payMethods.map(([method, amt]) => (
-                  <div key={method} className="flex justify-between text-xs">
-                    <span style={{ color: "var(--pos-muted)" }}>{method.replace(/_/g, " ")}</span>
-                    <span className="font-bold text-white tabular-nums">LKR {formatNumber(amt)}</span>
+          <div className="grid gap-3" style={{ gridTemplateColumns: "minmax(260px,320px) minmax(0,1fr)" }}>
+            <div className="space-y-3">
+              {/* Payment mix */}
+              <div className="rounded-xl border p-4" style={card}>
+                <p className="text-xs font-bold uppercase tracking-wider mb-3" style={muted}>Payment mix</p>
+                {payMethods.length === 0 ? (
+                  <p className="text-xs" style={{ color: "var(--pos-muted-2)" }}>No payments yet</p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {payMethods.map(([method, amt]) => {
+                      const pct = payTotal > 0 ? Math.round((amt / payTotal) * 100) : 0;
+                      return (
+                        <li key={method}>
+                          <div className="flex justify-between text-xs">
+                            <span style={{ color: "var(--pos-text-soft)" }}>{label(method)}</span>
+                            <span className="font-bold tabular-nums" style={text}>LKR {formatNumber(amt)} <span className="font-normal" style={muted}>· {pct}%</span></span>
+                          </div>
+                          <div className="mt-1 h-1.5 rounded-full overflow-hidden" style={{ background: "var(--pos-input)" }}>
+                            <div className="h-full rounded-full" style={{ width: `${pct}%`, background: METHOD_COLOR[method] ?? "#f97316" }} />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              {/* Money out + drawer movement */}
+              <div className="rounded-xl border p-4" style={card}>
+                <p className="text-xs font-bold uppercase tracking-wider mb-3" style={muted}>Drawer movement</p>
+                <dl className="space-y-1.5 text-xs">
+                  {[
+                    { k: "Opening float", v: formatNumber(openingBalance), tone: undefined },
+                    { k: "Cash sales", v: summary?.cash?.cashSalesNet == null ? "-" : formatNumber(summary.cash.cashSalesNet), tone: undefined },
+                    { k: "Cash expenses", v: formatNumber(summary?.cashExpenses ?? 0), tone: "var(--pos-warn-soft)" },
+                    { k: "Supplier payments (cash)", v: formatNumber(summary?.cashSupplierPayments ?? 0), tone: "var(--pos-warn-soft)" },
+                    { k: "Other cash out", v: formatNumber(summary?.cash?.cashOut ?? 0), tone: "var(--pos-warn-soft)" },
+                    { k: "Refunds", v: formatNumber(summary?.cash?.refunds ?? 0), tone: "var(--pos-warn-soft)" },
+                  ].map((r) => (
+                    <div key={r.k} className="flex justify-between">
+                      <dt style={muted}>{r.k}</dt>
+                      <dd className="tabular-nums font-semibold" style={{ color: r.tone ?? "var(--pos-text)" }}>{r.v}</dd>
+                    </div>
+                  ))}
+                  <div className="flex justify-between pt-2 mt-1 border-t" style={{ borderColor: "var(--pos-border)" }}>
+                    <dt style={muted}>All expenses / supplier paid</dt>
+                    <dd className="tabular-nums font-semibold" style={text}>{formatNumber(expenses)} / {formatNumber(supplierPayments)}</dd>
                   </div>
-                ))
-              )}
-              <div className="pt-2 border-t space-y-1.5" style={{ borderColor: "var(--pos-border)" }}>
-                <div className="flex justify-between text-xs">
-                  <span style={{ color: "var(--pos-muted)" }}>Opening</span>
-                  <span className="text-white tabular-nums">LKR {formatNumber(openingBalance)}</span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span style={{ color: "var(--pos-muted)" }}>Income</span>
-                  <span className="tabular-nums" style={{ color: "var(--pos-accent)" }}>LKR {formatNumber(income)}</span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span style={{ color: "var(--pos-muted)" }}>Expenses</span>
-                  <span className="tabular-nums" style={{ color: "var(--pos-warn)" }}>LKR {formatNumber(expenses)}</span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span style={{ color: "var(--pos-muted)" }}>Supplier paid</span>
-                  <span className="tabular-nums" style={{ color: "#ef4444" }}>LKR {formatNumber(supplierPayments)}</span>
-                </div>
+                </dl>
               </div>
             </div>
 
-            <div
-              className="rounded-xl border overflow-hidden flex flex-col min-h-[280px]"
-              style={{ background: "var(--pos-card)", borderColor: "var(--pos-border)" }}
-            >
+            {/* Bills */}
+            <div className="rounded-xl border overflow-hidden flex flex-col min-h-[300px]" style={card}>
               <div className="px-4 py-2.5 border-b flex items-center justify-between" style={{ borderColor: "var(--pos-border)" }}>
-                <p className="text-xs font-semibold" style={{ color: "var(--pos-accent-soft)" }}>
-                  Bills · {shiftLabel}
-                </p>
-                <span className="text-[10px]" style={{ color: "var(--pos-muted)" }}>{sales.length} shown</span>
+                <p className="text-xs font-bold uppercase tracking-wider" style={muted}>Bills</p>
+                <span className="text-[11px]" style={muted}>{sales.length}{sales.length >= 100 ? "+" : ""} shown{onOpenSale ? " · click a bill to reprint" : ""}</span>
               </div>
               {sales.length === 0 ? (
-                <div className="flex-1 flex flex-col items-center justify-center" style={{ color: "var(--pos-muted-2)" }}>
+                <div className="flex-1 flex flex-col items-center justify-center py-10" style={{ color: "var(--pos-muted-2)" }}>
                   <Receipt className="h-10 w-10 mb-2 opacity-30" />
                   <p className="text-sm">{viewAll ? "No sales this day" : "No bills by you this day"}</p>
                 </div>
               ) : (
                 <div className="overflow-y-auto flex-1">
                   <table className="w-full text-xs">
-                    <thead>
-                      <tr style={{ color: "var(--pos-muted)", borderBottom: "1px solid var(--pos-border)" }}>
-                        <th className="text-left px-3 py-2 font-semibold">Invoice</th>
-                        <th className="text-left px-3 py-2 font-semibold">Customer</th>
-                        <th className="text-left px-3 py-2 font-semibold">Pay</th>
-                        <th className="text-right px-3 py-2 font-semibold">Total</th>
-                        <th className="text-right px-3 py-2 font-semibold">Time</th>
+                    <thead className="sticky top-0" style={{ background: "var(--pos-card)" }}>
+                      <tr className="text-left uppercase tracking-wider text-[11px]" style={muted}>
+                        <th className="px-3 py-2 font-semibold">Invoice</th>
+                        <th className="px-3 py-2 font-semibold">Customer</th>
+                        <th className="px-3 py-2 font-semibold">Paid by</th>
+                        <th className="px-3 py-2 font-semibold text-right">Total</th>
+                        <th className="px-3 py-2 font-semibold text-right">Time</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {sales.map((s, i) => {
+                      {sales.map((s) => {
                         const cust = s.customer
-                          ? `${s.customer.firstName ?? ""} ${s.customer.lastName ?? ""}`.trim() || s.customer.phone || "—"
+                          ? `${s.customer.firstName ?? ""} ${s.customer.lastName ?? ""}`.trim() || s.customer.phone || "-"
                           : "Walk-in";
-                        const pay = s.payments?.[0]?.method ?? s.paymentMethod ?? "—";
+                        const pay = s.payments?.[0]?.method ?? s.paymentMethod ?? "";
+                        const voided = s.status === "REFUNDED" || s.status === "CANCELLED";
                         return (
                           <tr
                             key={s.id}
                             onClick={() => onOpenSale?.(s.id)}
-                            className={onOpenSale ? "cursor-pointer hover:bg-white/5" : undefined}
-                            style={{
-                              borderBottom: "1px solid var(--pos-border)",
-                              background: i % 2 === 0 ? "transparent" : "var(--pos-hover)",
-                            }}
+                            className={`border-t ${onOpenSale ? "cursor-pointer hover:bg-white/5" : ""}`}
+                            style={{ borderColor: "var(--pos-border)", opacity: voided ? 0.55 : 1 }}
                           >
-                            <td className="px-3 py-2 font-mono font-semibold text-white">{s.invoiceNumber}</td>
-                            <td className="px-3 py-2 truncate max-w-[120px]" style={{ color: "var(--pos-muted)" }}>{cust}</td>
-                            <td className="px-3 py-2" style={{ color: "var(--pos-muted)" }}>{pay}</td>
-                            <td className="px-3 py-2 text-right font-bold text-white tabular-nums">
-                              LKR {formatNumber(s.total)}
+                            <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap" style={{ color: "var(--pos-accent)" }}>
+                              {s.invoiceNumber}{voided && <span className="ml-1.5 text-[10px] font-bold" style={{ color: "#c084fc" }}>{label(s.status)}</span>}
                             </td>
-                            <td className="px-3 py-2 text-right" style={{ color: "var(--pos-muted)" }}>
-                              {new Date(s.invoiceDate).toLocaleTimeString("en-LK", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
+                            <td className="px-3 py-2 truncate max-w-[140px]" style={{ color: "var(--pos-text-soft)" }}>{cust}</td>
+                            <td className="px-3 py-2 whitespace-nowrap" style={{ color: "var(--pos-text-soft)" }}>
+                              {pay && <span style={{ color: METHOD_COLOR[pay] ?? "var(--pos-muted)" }}>● </span>}{pay ? label(pay) : "-"}
+                            </td>
+                            <td className="px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap" style={text}>LKR {formatNumber(s.total)}</td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap" style={muted}>
+                              {new Date(s.invoiceDate).toLocaleTimeString("en-LK", { hour: "2-digit", minute: "2-digit" })}
                             </td>
                           </tr>
                         );

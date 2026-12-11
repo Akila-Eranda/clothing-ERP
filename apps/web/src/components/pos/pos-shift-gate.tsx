@@ -294,7 +294,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
 
   if (!branchReady || checking) {
     return (
-      <div className="fixed inset-0 z-[200] flex items-center justify-center" style={{ background: "var(--pos-overlay)" }}>
+      <div role="dialog" aria-modal="true" aria-label="Start cash shift" className="fixed inset-0 z-[200] flex items-center justify-center" style={{ background: "var(--pos-overlay)" }}>
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-10 w-10 animate-spin" style={{ color: "#ffffff" }} data-pos-on-accent="" />
           <p className="text-sm text-white/70">Loading branch & counters…</p>
@@ -305,7 +305,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
 
   if (pendingApproval) {
     return (
-      <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
+      <div role="dialog" aria-modal="true" aria-label="Start cash shift" className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -347,7 +347,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
   }
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
+    <div role="dialog" aria-modal="true" aria-label="Start cash shift" className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -465,16 +465,16 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>No cash held at this counter</p>
+                  <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>No cash held at this counter</p>
                 )}
-                <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+                <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                   Sales on this terminal will use {selectedCounter.name}
                   {branchLabel ? ` · ${branchLabel}` : ""}
                 </p>
               </div>
             )}
             {counters.length === 0 && activeBranchId && (
-              <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+              <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                 Add counters in Cash → Counters for this branch.
               </p>
             )}
@@ -535,7 +535,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                 <span className="text-lg font-bold tabular-nums text-white">LKR {formatNumber(handover.expectedCash)}</span>
               </div>
               )}
-              <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+              <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                 The balance carries over to your shift and is not reset to zero. The previous shift is closed and handed to main cash.
               </p>
               {handover.pendingApproval ? (
@@ -605,7 +605,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
           ) : (
             <>
               {suggested != null && (
-                <p className="text-[10px]" style={{ color: "var(--pos-success-soft)" }}>
+                <p className="text-[11px]" style={{ color: "var(--pos-success-soft)" }}>
                   Auto-filled from your last close{selectedCounter ? ` · ${selectedCounter.name}` : ""}: LKR {formatNumber(suggested)}
                 </p>
               )}
@@ -642,7 +642,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
                       key={p}
                       type="button"
                       onClick={() => setOpeningCash(String(p))}
-                      className="px-2.5 py-1 text-[10px] rounded-lg border font-medium transition-all"
+                      className="px-2.5 py-1 text-[11px] rounded-lg border font-medium transition-all"
                       style={{
                         background: openingCash === String(p) ? "var(--pos-success)" : "var(--pos-card)",
                         borderColor: openingCash === String(p) ? "var(--pos-success)" : "var(--pos-border)",
@@ -656,7 +656,7 @@ export function PosShiftGate({ onShiftReady, onClose, cashierName: cashierNamePr
               </div>
               <p className="text-xs text-white/40">Count your drawer float before starting sales. Cash sales auto-track in drawer.</p>
               {maxFloat != null && (
-                <p className="text-[10px] text-white/40" data-testid="max-opening-float">Maximum opening float: LKR {formatNumber(maxFloat)}</p>
+                <p className="text-[11px] text-white/40" data-testid="max-opening-float">Maximum opening float: LKR {formatNumber(maxFloat)}</p>
               )}
             </>
           )}

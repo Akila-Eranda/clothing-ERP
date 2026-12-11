@@ -74,7 +74,7 @@ export function PosRetailFeatureBar({
               <span style={{ color: "#ffffff" }}>{item.label}</span>
               {badge > 0 && (
                 <span
-                  className="text-[10px] font-bold rounded-full px-1.5 py-0.5 leading-none min-w-[1.25rem] text-center"
+                  className="text-[11px] font-bold rounded-full px-1.5 py-0.5 leading-none min-w-[1.25rem] text-center"
                   style={{
                     background: "rgba(15, 23, 42, 0.45)",
                     color: "#ffffff",

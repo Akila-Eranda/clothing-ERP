@@ -133,7 +133,7 @@ export function PosQuickProductPanel({
           <PackagePlus className="h-4 w-4" style={{ color: "var(--pos-accent)" }} />
           <h2 className="text-white font-bold text-base">Quick Product</h2>
           <span
-            className="text-[10px] font-bold px-2 py-0.5 rounded-md"
+            className="text-[11px] font-bold px-2 py-0.5 rounded-md"
             style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-violet-soft)" }}
           >
             {profile.label}
@@ -224,7 +224,7 @@ export function PosQuickProductPanel({
             </button>
           </div>
           {supplierId && (
-            <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+            <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
               Buying price (cost) will be saved as last buying price for this supplier.
             </p>
           )}

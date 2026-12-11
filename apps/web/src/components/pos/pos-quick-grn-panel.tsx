@@ -18,6 +18,7 @@ import { parseApiList } from "@/lib/parse-api-list";
 import { keepSelectedSupplier, parseSupplierPage, supplierBrowsePath, SUPPLIER_PRELOAD_LIMIT } from "@/lib/supplier-search";
 import { PosSupplierCombobox } from "@/components/pos/pos-supplier-combobox";
 import { withExactStock } from "@/lib/exact-stock";
+import { usePosDialogs } from "@/components/pos/pos-dialogs";
 
 const INPUT_CLS =
   "w-full h-9 rounded-xl px-3 text-sm text-white outline-none focus:border-[var(--pos-accent)] transition-colors";
@@ -75,6 +76,7 @@ export function PosQuickGrnPanel({
   onBack: () => void;
 }) {
   const { profile } = useShopWorkspace();
+  const { askConfirm, dialogs } = usePosDialogs();
   const showExpiry = hasExpiryTracking(profile);
   const showBatch = hasBatchTracking(profile);
   const { settings: receiptSettings } = useReceiptSettings();
@@ -402,9 +404,11 @@ export function PosQuickGrnPanel({
     }
     if (openPos.length > 0) {
       const names = openPos.map((p) => p.poNumber).join(", ");
-      const ok = window.confirm(
-        `Open PO(s) exist: ${names}.\n\nBest option: Receive against PO (Purchases page).\n\nPost Quick GRN anyway?`,
-      );
+      const ok = await askConfirm({
+        title: "Open purchase orders exist",
+        message: `Open PO(s): ${names}.\n\nThe best way is to receive against the PO (Purchases page). Post this Quick GRN anyway?`,
+        confirmLabel: "Post Quick GRN",
+      });
       if (!ok) return;
     }
 
@@ -502,16 +506,17 @@ export function PosQuickGrnPanel({
 
   return (
     <div className="flex flex-col h-full overflow-hidden p-4 gap-3">
+      {dialogs}
       <div className="flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <div className="pos-dup-title h-8 w-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: "rgba(var(--pos-accent-rgb),0.15)" }}>
             <PackageCheck className="h-4 w-4" style={{ color: "var(--pos-accent)" }} />
           </div>
           <h2 className="pos-dup-title text-white font-bold text-base">Quick GRN (Cashier)</h2>
-          <span className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: "var(--pos-warn-bg)", color: "var(--pos-warn-soft)" }}>
+          <span className="ml-1 text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: "var(--pos-warn-bg)", color: "var(--pos-warn-soft)" }}>
             Exception
           </span>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-violet-soft)" }}>
+          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: "rgba(var(--pos-accent-rgb),0.15)", color: "var(--pos-violet-soft)" }}>
             {profile.label}
           </span>
         </div>
@@ -565,7 +570,7 @@ export function PosQuickGrnPanel({
               </button>
             </div>
             {supplierId && (
-              <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+              <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                 Use for walk-in cash only. Planned orders → Purchases → Receive from PO.
               </p>
             )}
@@ -585,7 +590,7 @@ export function PosQuickGrnPanel({
                       href={`/purchases/${p.id}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded border"
+                      className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded border"
                       style={{ color: "var(--pos-accent-soft)", borderColor: "var(--pos-border)", background: "var(--pos-panel)" }}
                     >
                       {p.poNumber}
@@ -659,7 +664,7 @@ export function PosQuickGrnPanel({
             ) : (
               <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
                 {productSearch.trim() && (
-                  <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+                  <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                     Showing {filteredProducts.length} of {supplierProducts.length}
                   </p>
                 )}
@@ -674,7 +679,7 @@ export function PosQuickGrnPanel({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-bold text-white truncate">{p.productName}</p>
-                          <p className="text-[10px] truncate" style={{ color: "var(--pos-muted)" }}>
+                          <p className="text-[11px] truncate" style={{ color: "var(--pos-muted)" }}>
                             {p.variantName !== "Default" ? p.variantName : p.sku}
                             {p.barcode ? ` · ${p.barcode}` : ""}
                             {p.supplierProductCode ? ` · ${p.supplierProductCode}` : ""}
@@ -682,7 +687,7 @@ export function PosQuickGrnPanel({
                         </div>
                         <button
                           type="button"
-                          className="h-7 px-2.5 rounded-lg text-[10px] font-bold flex items-center gap-1 shrink-0 transition-all hover:opacity-90"
+                          className="h-7 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 shrink-0 transition-all hover:opacity-90"
                           style={inCart
                             ? { border: "1px solid var(--pos-accent)", color: "var(--pos-accent-soft)", background: "transparent" }
                             : { background: "var(--pos-accent)", color: "#fff" }}
@@ -693,7 +698,7 @@ export function PosQuickGrnPanel({
                         </button>
                       </div>
 
-                      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+                      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
                         <span style={{ color: "var(--pos-muted)" }}>Current stock</span>
                         <span className="text-right font-bold text-white tabular-nums">{p.stock}</span>
                         <span style={{ color: "var(--pos-muted)" }}>Last GRN qty</span>
@@ -709,7 +714,7 @@ export function PosQuickGrnPanel({
                       </div>
 
                       {p.stockDecreased && (
-                        <div className="mt-2 flex items-center gap-1.5 text-[10px] font-semibold rounded-md px-2 py-1"
+                        <div className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold rounded-md px-2 py-1"
                           style={{ background: "var(--pos-warn-bg)", color: "var(--pos-warn-soft)" }}>
                           <AlertTriangle className="h-3 w-3 shrink-0" />
                           Stock decreased since last GRN ({p.stockAtLastPurchase} → {p.stock})
@@ -759,7 +764,7 @@ export function PosQuickGrnPanel({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-white truncate">{l.productName}</p>
-                          <p className="text-[10px] truncate" style={{ color: "var(--pos-muted)" }}>{l.sku}</p>
+                          <p className="text-[11px] truncate" style={{ color: "var(--pos-muted)" }}>{l.sku}</p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button type="button" onClick={() => updateGrnQuantity(l.variantId, Math.max(1, l.quantity - 1))} className="h-7 w-7 rounded flex items-center justify-center transition-all hover:opacity-80" style={{ background: "var(--pos-input)" }}>
@@ -780,7 +785,7 @@ export function PosQuickGrnPanel({
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Buying</label>
+                          <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Buying</label>
                           <input
                             type="number"
                             min={0}
@@ -794,7 +799,7 @@ export function PosQuickGrnPanel({
                         </div>
                         {showExpiry && (
                           <div>
-                            <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Expiry</label>
+                            <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Expiry</label>
                             <input
                               type="date"
                               value={lineExpiries[l.variantId] ?? ""}
@@ -806,7 +811,7 @@ export function PosQuickGrnPanel({
                         )}
                         {showBatch && (
                           <div>
-                            <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Batch</label>
+                            <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Batch</label>
                             <input
                               value={lineBatches[l.variantId] ?? ""}
                               onChange={(e) => setLineBatches((prev) => ({ ...prev, [l.variantId]: e.target.value }))}
@@ -818,11 +823,11 @@ export function PosQuickGrnPanel({
                         )}
                       </div>
                       <div className="flex items-center justify-between pt-1 border-t" style={{ borderColor: "var(--pos-border)" }}>
-                        <p className="text-[10px]" style={{ color: "var(--pos-muted)" }}>Line total</p>
+                        <p className="text-[11px]" style={{ color: "var(--pos-muted)" }}>Line total</p>
                         <p className="text-sm font-bold text-white tabular-nums">LKR {formatNumber(l.lineTotal)}</p>
                       </div>
                       {l.product?.stockDecreased && (
-                        <p className="text-[9px] flex items-center gap-1" style={{ color: "var(--pos-warn-soft)" }}>
+                        <p className="text-[11px] flex items-center gap-1" style={{ color: "var(--pos-warn-soft)" }}>
                           <AlertTriangle className="h-3 w-3" /> Stock down since last GRN
                         </p>
                       )}
@@ -850,14 +855,14 @@ export function PosQuickGrnPanel({
                 <Banknote className="h-4 w-4" style={{ color: "var(--pos-success-soft)" }} />
                 Pay supplier now
               </label>
-              <span className="text-[10px]" style={{ color: "var(--pos-muted)" }}>
+              <span className="text-[11px]" style={{ color: "var(--pos-muted)" }}>
                 GRN total <span className="font-bold text-white tabular-nums">LKR {formatNumber(total)}</span>
               </span>
             </div>
             {payNow && (
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Amount (LKR)</label>
+                  <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Amount (LKR)</label>
                   <input
                     type="number"
                     min={0.01}
@@ -873,7 +878,7 @@ export function PosQuickGrnPanel({
                   />
                 </div>
                 <div>
-                  <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Method</label>
+                  <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Method</label>
                   <select
                     value={payMethod}
                     onChange={(e) => setPayMethod(e.target.value)}
@@ -888,7 +893,7 @@ export function PosQuickGrnPanel({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Reference</label>
+                  <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Reference</label>
                   <input
                     value={payReference}
                     onChange={(e) => setPayReference(e.target.value)}
@@ -901,7 +906,7 @@ export function PosQuickGrnPanel({
                 {payMethod === "CHEQUE" && (
                   <>
                     <div>
-                      <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Cheque # *</label>
+                      <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Cheque # *</label>
                       <input
                         value={chequeNumber}
                         onChange={(e) => setChequeNumber(e.target.value)}
@@ -911,7 +916,7 @@ export function PosQuickGrnPanel({
                       />
                     </div>
                     <div>
-                      <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Cheque Date</label>
+                      <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Cheque Date</label>
                       <input
                         type="date"
                         value={chequeDueDate}
@@ -924,7 +929,7 @@ export function PosQuickGrnPanel({
                       />
                     </div>
                     <div>
-                      <label className="text-[9px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Bank</label>
+                      <label className="text-[11px] font-semibold block mb-1" style={{ color: "var(--pos-muted)" }}>Bank</label>
                       <input
                         value={chequeBankName}
                         onChange={(e) => setChequeBankName(e.target.value)}

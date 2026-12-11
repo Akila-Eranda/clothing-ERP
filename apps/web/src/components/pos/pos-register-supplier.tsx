@@ -108,7 +108,7 @@ export function PosRegisterSupplier({ disabled, onRegistered }: Props) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="space-y-1">
-          <label className="text-[10px] font-semibold uppercase" style={{ color: "var(--pos-muted)" }}>
+          <label className="text-[11px] font-semibold uppercase" style={{ color: "var(--pos-muted)" }}>
             Name *
           </label>
           <input
@@ -122,7 +122,7 @@ export function PosRegisterSupplier({ disabled, onRegistered }: Props) {
           />
         </div>
         <div className="space-y-1">
-          <label className="text-[10px] font-semibold uppercase" style={{ color: "var(--pos-muted)" }}>
+          <label className="text-[11px] font-semibold uppercase" style={{ color: "var(--pos-muted)" }}>
             Phone *
           </label>
           <input
@@ -136,7 +136,7 @@ export function PosRegisterSupplier({ disabled, onRegistered }: Props) {
         </div>
       </div>
       <div className="space-y-1">
-        <label className="text-[10px] font-semibold uppercase" style={{ color: "var(--pos-muted)" }}>
+        <label className="text-[11px] font-semibold uppercase" style={{ color: "var(--pos-muted)" }}>
           Contact person
         </label>
         <input

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { DEFAULT_DENOMINATIONS } from "@/components/cash/denomination-input";
 import { useReceiptSettings } from "@/lib/use-receipt-settings";
 import { printDayEndReport } from "@/lib/day-end-print";
+import { usePosDialogs } from "@/components/pos/pos-dialogs";
 
 const VARIANCE_THRESHOLD = 500;
 
@@ -32,6 +33,7 @@ interface PosCashCloseProps {
 }
 
 export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
+  const { askConfirm, dialogs } = usePosDialogs();
   const [loading, setLoading] = React.useState(true);
   const [closing, setClosing] = React.useState(false);
   const [active, setActive] = React.useState<ActiveShift | null>(null);
@@ -89,7 +91,12 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
     if (!active) return;
     // An empty drawer (all cash dropped / transferred) is a valid count, but must be confirmed so a
     // forgotten count is never submitted as zero.
-    if (actualTotal <= 0 && !window.confirm("Your count is LKR 0. Close the shift with an empty drawer?")) {
+    if (actualTotal <= 0 && !(await askConfirm({
+      title: "Close with an empty drawer?",
+      message: "Your count is LKR 0. Only continue if the drawer really is empty (everything dropped or transferred).",
+      confirmLabel: "Close the shift",
+      danger: true,
+    }))) {
       return;
     }
     setClosing(true);
@@ -121,6 +128,8 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A dialog opened from here (empty-drawer confirm) owns its own Escape / Enter.
+      if ((e.target as HTMLElement | null)?.closest?.('[data-pos-own-keys="true"]')) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -139,7 +148,7 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
 
   if (loading) {
     return (
-      <div className="fixed inset-0 z-[200] flex items-center justify-center" style={{ background: "var(--pos-overlay)" }}>
+      <div role="dialog" aria-modal="true" aria-label="Close cash shift" className="fixed inset-0 z-[200] flex items-center justify-center" style={{ background: "var(--pos-overlay)" }}>
         <Loader2 className="h-10 w-10 animate-spin" style={{ color: "#ffffff" }} data-pos-on-accent="" />
       </div>
     );
@@ -147,7 +156,7 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
 
   if (!active) {
     return (
-      <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
+      <div role="dialog" aria-modal="true" aria-label="Close cash shift" className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
         <div className="rounded-2xl border p-6 text-center max-w-sm w-full" style={{ background: "var(--pos-panel)", borderColor: "var(--pos-border)" }}>
           <p className="text-white text-sm mb-4">No open cash shift to close.</p>
           <Button onClick={onCancel} className="w-full">Back</Button>
@@ -157,7 +166,8 @@ export function PosCashClose({ onClosed, onCancel }: PosCashCloseProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
+    <div role="dialog" aria-modal="true" aria-label="Close cash shift" className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: "var(--pos-overlay)" }}>
+      {dialogs}
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
